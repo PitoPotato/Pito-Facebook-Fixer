@@ -29,6 +29,10 @@ body{font:16px system-ui;margin:30px;background:#f4f7fb} [role=grid]{max-width:6
 <div id="editor2" role="textbox" contenteditable="true" data-lexical-editor="true" aria-label="Tin nhắn B"></div>
 <button id="navigate">Điều hướng chủ động</button><script src="/fixture.js"></script></body></html>`;
 const fixtureScript = `window.fixtureVisibilityCalls=0;document.addEventListener('visibilitychange',()=>window.fixtureVisibilityCalls++);
+// Model a chat popup acknowledging a message when the user returns to the page.
+// This tests the lifecycle contract, not Facebook's private read-state code.
+window.fixtureUnread=true;window.fixtureReadCalls=0;
+window.addEventListener('focus',()=>{if(!document.hidden){window.fixtureUnread=false;window.fixtureReadCalls++;}});
 document.getElementById('react-row').__reactFiber$fixture={memoizedProps:{message:{messageId:'mid.react',threadKey:'20002',text:'Tin từ mô hình React'}},return:null};
 document.getElementById('navigate').onclick=()=>history.pushState({},'', '/watch/');
 window.fixtureLoaded=crypto.randomUUID();`;
@@ -144,8 +148,31 @@ try {
     const [tab]=await chrome.tabs.query({url:'https://www.facebook.com/'});if(!tab)return false;
     const status=await chrome.tabs.sendMessage(tab.id,{type:'tabStatus'});return status.configured&&status.appliedSettingsRevision===status.settingsRevision&&status.settings.antiReload;
   }),'feed has hydrated persisted preferences before guard assertions');
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  assert.equal(await page.evaluate(() => window.fixtureVisibilityCalls), 0);
+  const lifecycle=await page.evaluate(()=>{
+    window.fixtureUnread=true;
+    const before={visibility:window.fixtureVisibilityCalls,reads:window.fixtureReadCalls};
+    window.dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    return {visibility:window.fixtureVisibilityCalls-before.visibility,reads:window.fixtureReadCalls-before.reads,unread:window.fixtureUnread};
+  });
+  assert.deepEqual(lifecycle,{visibility:1,reads:1,unread:false},'antiReload must preserve lifecycle callbacks used by chat read acknowledgements on the feed');
+  assert.equal(await page.evaluate(()=>Object.hasOwn(document,'hidden')||Object.hasOwn(document,'visibilityState')),false,'page visibility must not be spoofed');
+  const listenerContract=await page.evaluate(()=>{
+    const calls={once:0,removed:0,aborted:0,blur:0};
+    const once={handleEvent(){calls.once++;}},removed=()=>calls.removed++,aborted=()=>calls.aborted++,blur=()=>calls.blur++;
+    const controller=new AbortController();
+    document.addEventListener('visibilitychange',once,{once:true});
+    window.addEventListener('focus',removed);window.removeEventListener('focus',removed);
+    window.addEventListener('focus',aborted,{signal:controller.signal});controller.abort();
+    window.addEventListener('blur',blur);
+    document.dispatchEvent(new Event('visibilitychange'));document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('blur'));
+    window.removeEventListener('blur',blur);
+    return calls;
+  });
+  assert.deepEqual(listenerContract,{once:1,removed:0,aborted:0,blur:1});
+  console.log('PASS antiReload preserves feed popup read callbacks, native visibility and listener once/remove/abort semantics');
   const marker = await page.evaluate(() => window.fixtureLoaded);
   const reloadResult = await page.evaluate(async () => {
     try { const result=navigation.reload(); result.committed.catch(()=>{}); await result.finished; return "reloaded"; } catch(error) { return error.name; }
@@ -161,8 +188,9 @@ try {
     const statuses=await Promise.all(tabs.map(tab=>chrome.tabs.sendMessage(tab.id,{type:'tabStatus'})));
     return statuses.every(s=>s.appliedSettingsRevision===revision);
   },updated.settingsRevision),'all open tabs applied the saved preference revision');
+  const visibilityCalls=await page.evaluate(()=>window.fixtureVisibilityCalls);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  assert.equal(await page.evaluate(() => window.fixtureVisibilityCalls), 1);
+  assert.equal(await page.evaluate(() => window.fixtureVisibilityCalls), visibilityCalls+1);
   await page.locator('#editor1').click(); await page.keyboard.insertText("A");
   await page.evaluate(() => document.getElementById('editor2').focus()); assert.equal(await page.evaluate(() => document.activeElement.id), "editor2");
   assert.equal(await page.evaluate(async () => (await fetch('/api/graphql/',{method:'POST',body:new URLSearchParams({fb_api_req_friendly_name:'storiesUpdateSeenStateMutation'})})).status),200);

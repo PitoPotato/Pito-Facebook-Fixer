@@ -1,6 +1,16 @@
 # PitoFacebookFixer
 
-Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.4.0.
+Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.4.1.
+
+## Bản 0.4.1: giữ tín hiệu đã đọc cho chat nổi trên Facebook
+
+Tính năng **Hạn chế tự làm mới** trước đây chặn mọi listener `visibilitychange`, `focus`, `blur` trên trang bảng tin và giả lập trang luôn hiển thị. Chat nổi dùng chung trang đó, nên các callback cập nhật trạng thái đọc/thông báo cũng có thể bị chặn dù request đánh dấu đọc không bị lọc.
+
+Đã bỏ việc chặn listener và giả lập trạng thái hiển thị. Tính năng chỉ hủy các điều hướng tự động reload/reset về trang chủ phù hợp; click chủ động, các trang messages/Messenger và luồng đăng nhập vẫn được giữ. Một số kiểu dựng lại bảng tin bằng JavaScript sẽ không được ngăn.
+
+Đã tái hiện callback đọc tin bị chặn bằng Chromium và dữ liệu giả lập; mã cũ giữ dấu chưa đọc, mã sửa cho callback chạy. Đây là kiểm chứng lỗi can thiệp sự kiện của extension, chưa phải xác nhận trạng thái đọc trên Facebook thật hoặc loại trừ lỗi đồng bộ phía Facebook.
+
+Cập nhật: `npm run build`, bấm **Reload** PitoFacebookFixer trong `chrome://extensions` hoặc `edge://extensions`, rồi **tải lại tất cả tab Facebook/Messenger**. Script cũ vẫn tồn tại trong tab chưa tải lại. Để đối chiếu với bản cũ, tắt riêng **Hạn chế tự làm mới**, tải lại tab và thử đọc cùng một cuộc trò chuyện; nếu vẫn lỗi, tắt extension rồi tải lại tab để tiếp tục khoanh vùng.
 
 ## Bản 0.4.0: đọc tin từ dữ liệu của Messenger, chạy song song với cách cũ
 
@@ -231,7 +241,7 @@ Nếu dùng file ZIP phát hành, giải nén vào một thư mục cố định
 | Lưu và hiển thị tin thu hồi — một tính năng | Nhận diện ID tài khoản/cuộc trò chuyện/tin; lưu văn bản/emoji/ảnh/voice/sticker/GIF/tệp và video tùy chọn, lịch sử sửa, người gửi; phục hồi trong bong bóng thu hồi, có tooltip nguồn bản lưu | Chỉ ghi binary đã tải/nhận diện; tự tải voice đang hiển thị khi được hỗ trợ; ảnh có thể là preview; chỉ bắt được tin đã hiện trên tab đang mở, không có lịch sử trong nền |
 | Sao lưu và khóa | Xuất/nhập tệp mã hóa; khóa kho bằng mật khẩu tùy chọn | Quên mật khẩu thì không mở được; khi khóa, bản sửa của tin cũ bị bỏ qua |
 | Giữ ô soạn | Chặn lời gọi focus sang ô chat khác khi đang gõ; khôi phục focus khi cần | Có thời hạn giữ 30 giây sau thao tác gõ; click, Tab, Escape chủ động sẽ nhả giữ; cần kiểm tra thêm với bộ gõ thật |
-| Hạn chế Facebook tự làm mới | Giảm tín hiệu visibility/focus gây làm mới và hủy một số điều hướng reload/reset về trang chủ | Ngoài màn hình messages; không thay đổi cơ chế bỏ tab khỏi RAM; không ngăn mọi kiểu dựng lại bảng tin |
+| Hạn chế Facebook tự làm mới | Hủy một số điều hướng reload/reset về trang chủ; giữ nguyên visibility/focus để chat nổi nhận tín hiệu đọc tin | Ngoài màn hình messages; không thay đổi cơ chế bỏ tab khỏi RAM; không ngăn mọi kiểu dựng lại bảng tin |
 | Chặn đã xem story | Đang phát triển, tạm vô hiệu hóa | Facebook vẫn ghi nhận lượt xem; fetch/XHR giữ native, kể cả cài đặt cũ đã bật |
 
 Các tính năng đã hỗ trợ mặc định bật khi chưa có lựa chọn lưu trước đó; story luôn tắt. Bảng trạng thái hiển thị số lượt quan sát/chặn. Khi trang khởi động, các bộ can thiệp chờ cấu hình đã lưu trước khi hoạt động; không tự bật mặc định trong lúc chờ hoặc khi đọc cấu hình thất bại.
