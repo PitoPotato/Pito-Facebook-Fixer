@@ -1,3 +1,24 @@
+# Kết quả kiểm thử 0.4.1 — điều tra dấu chưa đọc
+
+Ngày: 14/11/2026. Source build: `0.4.1-archive-v1`.
+
+**Phát hiện.** `installReloadGuard` chặn mọi listener `visibilitychange`/`webkitvisibilitychange` của document/window và `focus`/`blur` của window khi `antiReload=true` trên trang bảng tin; đồng thời giả lập document luôn hiển thị. Chat nổi và danh sách Messenger nằm trong chính trang đó. Bộ lọc request đã đọc đã bị bỏ từ trước: fetch/XHR và WebSocket vẫn thông qua; không có cơ chế sửa thiết lập read-receipt cấp tài khoản.
+
+**Tái hiện trước sửa.** Dùng extension thật, profile Chromium mới, HTTP bị thay bằng dữ liệu giả lập. Callback focus của mô hình chat nổi đánh dấu tin đã đọc khi trang hiển thị. Với mã 0.4.0, assertion mới trong `tests/browser.mjs` thất bại: `visibility: 0`, `reads: 0`, `unread: true`; kỳ vọng `visibility: 1`, `reads: 1`, `unread: false`. Đây là bằng chứng chặn callback của extension, không phải bản sao logic nội bộ Facebook.
+
+**Sửa.** Giữ nguyên API hiển thị và listener của trang, chỉ quan sát sự kiện và hủy điều hướng tự động phù hợp. Đối chiếu [HTML Living Standard — Page visibility](https://html.spec.whatwg.org/multipage/interaction.html#page-visibility): trạng thái và sự kiện hiển thị thuộc vòng đời chung của trang, không phải tín hiệu dành riêng cho reload. Không áp dụng guide rendering từ `modern-web-guidance` vì không liên quan đến lỗi listener.
+
+**Kết quả tự động sau sửa:**
+
+- `npm run check`: đạt 99/99 unit test, build và toàn bộ `tests/browser.mjs` với Chromium mặc định của bộ test.
+- `tests/browser.mjs` với executable `test-results/browser-current/chrome-win64/chrome.exe`: đạt. Cả hai bản Chromium đều nhận callback đọc/visibility, giữ hành vi object listener, `once`, remove/abort; request đã đọc và WebSocket vẫn thông qua. Reload tự động vẫn bị chặn và click điều hướng vẫn hoạt động.
+- `npm run test:bridge`: đạt; nguồn tin mã hóa/chat nhóm, thu hồi, tham số/`this`/giá trị trả về cho Messenger vẫn đúng hợp đồng kiểm thử.
+- Các lượt chạy dùng profile riêng và dữ liệu giả lập; không mở Chrome cá nhân hoặc đọc cuộc trò chuyện thật.
+
+**Giới hạn kết luận.** Xác nhận extension có lỗi chặn sự kiện và đã sửa được trong mô phỏng. Chưa đối chiếu bật/tắt trên Facebook thật cho sự cố người dùng báo; chưa khẳng định đây là nguyên nhân duy nhất hay loại trừ lỗi Facebook/extension khác. Cần tải lại extension và tất cả tab Facebook/Messenger, sau đó kiểm lại tin nhận thật. Thử đối chứng bằng tắt riêng **Hạn chế tự làm mới**, hoặc tắt toàn extension, và tải lại tab giữa các lượt.
+
+---
+
 # Kết quả kiểm thử 0.4.0 — đọc tin từ dữ liệu của Messenger
 
 Ngày: 11–12/11/2026. Source build: `0.4.0-archive-v1`.

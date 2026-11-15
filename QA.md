@@ -4,6 +4,17 @@ Kết quả bản 0.3.0: [TEST_RESULTS.md](TEST_RESULTS.md). Kiểm thử hai t�
 
 Không dùng Chrome cá nhân của người dùng, kể cả chỉ để xem tài khoản đang đăng nhập. Lượt 0.3.0 có một lần lệch quy định này, được ghi lại trong TEST_RESULTS.
 
+## Hồi quy 0.4.1 — tín hiệu đã đọc của chat nổi
+
+`npm run test:browser` dùng Chromium với profile mới, extension thật và HTTP được thay bằng dữ liệu giả lập. Trên URL bảng tin `/`, sau khi cấu hình `antiReload=true` đã được áp dụng:
+
+- Callback `focus` giả lập việc xác nhận đọc phải chạy và xóa trạng thái chưa đọc; callback `visibilitychange` phải nhận đủ sự kiện. Mã trước bản sửa thất bại: 0 callback, vẫn chưa đọc.
+- Không giả lập `document.hidden` hay `document.visibilityState`; listener object, `once`, hủy bằng `removeEventListener` và `AbortSignal` hoạt động bình thường.
+- `navigation.reload()` tự động vẫn bị chặn; click điều hướng chủ động vẫn hoạt động. Tắt tính năng vẫn nhận đủ sự kiện.
+- Fetch/XHR đánh dấu đọc và WebSocket vẫn giữ hành vi hiện tại; cài đặt cũ `blockSeen=true` không được kích hoạt lại.
+
+Giới hạn: callback đọc là mô hình kiểm thử, không sao chép logic nội bộ Facebook. Kiểm chứng trên Facebook thật cần tài khoản thử nghiệm riêng, tin nhận từ tài khoản khác và đối chiếu cùng cuộc trò chuyện khi bật/tắt **Hạn chế tự làm mới**, rồi bật/tắt toàn extension; tải lại tab giữa các lượt. Không kết luận đã sửa trạng thái đọc trên tài khoản người dùng chỉ từ kiểm thử giả lập.
+
 ## Hồi quy 0.4.0 — nguồn dữ liệu của Messenger
 
 `npm run test:bridge` (`tests/bridge-browser.mjs`, có trong `verify`) dùng profile mới, HTTP bị chặn và một trang giả lập đúng những gì đã đo trên tài khoản thử nghiệm: module được định nghĩa muộn, `exports` bị thay rồi mới được gán `handleEvents`, chữ ở dạng "vault", Messenger xóa dòng trong bộ nhớ ngay trong handler, và dòng DOM tới sau. Thủ tục kho giả lập nhận tham số theo vị trí với context ở cuối.

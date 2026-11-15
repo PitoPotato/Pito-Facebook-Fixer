@@ -51,43 +51,23 @@ export function installFocusGuard(config, count) {
 
 export function installReloadGuard(config, count) {
   const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
-  const visibility = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
-  const add = EventTarget.prototype.addEventListener, remove = EventTarget.prototype.removeEventListener;
-  let lastIntent = 0, returnedAt = 0, wasHidden = false;
+  let lastIntent = 0, returnedAt = 0;
   const feed = () => !/\/messages(?:\/|$)|\/t\/|\/login|\/checkpoint|\/settings|\/dialog|\/recover|\/logout/.test(location.pathname)
     && /(^|\.)facebook\.com$/.test(location.hostname);
   const enabled = () => config().antiReload && feed();
   const nativeHidden = () => hidden?.get?.call(document) ?? false;
+  let wasHidden = nativeHidden();
   const intent = event => { if (event.isTrusted) lastIntent = Date.now(); };
-  add.call(document, "pointerdown", intent, true); add.call(document, "keydown", intent, true);
-  add.call(document, "visibilitychange", () => {
+  // Messenger popups share the feed's document. Their read acknowledgements
+  // and notification state need the real visibility/focus signals, too.
+  // Observe those signals without spoofing visibility or wrapping listeners;
+  // cancel only the unwanted navigation itself below.
+  document.addEventListener("pointerdown", intent, true); document.addEventListener("keydown", intent, true);
+  document.addEventListener("visibilitychange", () => {
     if (nativeHidden()) wasHidden = true;
     else if (wasHidden) { returnedAt = Date.now(); wasHidden = false; }
   }, true);
-  for (const [key, descriptor, fake] of [["hidden", hidden, false], ["visibilityState", visibility, "visible"]]) {
-    if (descriptor?.get) Object.defineProperty(document, key, { configurable: true,
-      get() { return enabled() ? fake : descriptor.get.call(this); } });
-  }
-  const wrapped = new WeakMap();
-  const selected = (target, type) => ((target === document || target === window) && ["visibilitychange", "webkitvisibilitychange"].includes(type))
-    || (target === window && ["focus", "blur"].includes(type));
-  EventTarget.prototype.addEventListener = function (type, listener, options) {
-    if (!listener || !selected(this, type)) return Reflect.apply(add, this, arguments);
-    let proxy = wrapped.get(listener);
-    if (!proxy) {
-      proxy = function (event) {
-        if (enabled()) { count("reloadSignalsBlocked"); return; }
-        if (typeof listener === "function") return listener.call(this, event);
-        return listener.handleEvent(event);
-      };
-      wrapped.set(listener, proxy);
-    }
-    return add.call(this, type, proxy, options);
-  };
-  EventTarget.prototype.removeEventListener = function (type, listener, options) {
-    return remove.call(this, type, selected(this, type) && listener ? wrapped.get(listener) || listener : listener, options);
-  };
-  if (window.navigation) add.call(window.navigation, "navigate", event => {
+  if (window.navigation) window.navigation.addEventListener("navigate", event => {
     if (!enabled() || !event.cancelable || event.userInitiated || Date.now() - lastIntent < 2000) return;
     const destination = new URL(event.destination.url);
     if (destination.origin !== location.origin) return;
