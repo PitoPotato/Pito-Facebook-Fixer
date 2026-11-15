@@ -1,3 +1,30 @@
+# Kết quả kiểm thử 0.4.2 — có bản gốc nhưng không hiện nội dung thu hồi
+
+Ngày: 15/11/2026. Source build: `0.4.2-archive-v1`.
+
+**Khoanh vùng.** Ảnh người dùng có câu “Bạn đã xóa một tin nhắn” và tooltip thời gian. Chỉ từ ảnh không thể kết luận extension đã bắt được nội dung gốc; tooltip có thể thuộc Facebook. Rà mã tìm thấy lỗi xác định ở `describeRow` trong `src/adapter.js`: chữ lấy từ nhãn `aria-label` được coi là nội dung có nguồn xác định, nên câu thông báo thu hồi trong nhãn ngăn nhánh `removed` chạy.
+
+**Tái hiện trước sửa.** Chạy `tests/recall-browser.mjs` với build 0.4.1, extension và IndexedDB thật, HTTP thay bằng fixture, profile riêng; tắt bridge để khoanh riêng nguồn DOM. Với mỗi ca, bài thử đợi đọc được đúng nội dung gốc từ kho rồi mới chuyển DOM thành thông báo thu hồi. Cả 6 ca thất bại: 3 câu EN/VI × giữ nguyên mã/đổi mã qua thay node trực tiếp. Không ca nào có `removedAt` hoặc nội dung khôi phục; `tombstonesObserved=0`. Khi giữ mã, bản hiện tại trong kho bị đổi thành câu báo xóa; khi đổi mã, bản gốc còn nguyên nhưng không được ghép với ô thu hồi. Báo cáo: `test-results/recall-browser/before-fix.json`.
+
+**Sửa.** Chỉ model tin nhắn hoặc trường nội dung xác định được ưu tiên hơn mẫu câu thu hồi; nhãn mô tả giao diện vẫn dùng chọn phần nội dung và xác định danh tính, nhưng không còn là bằng chứng đây là tin thường. Không sửa nguồn bridge, cơ chế ghi/đọc kho hoặc renderer. Cách theo dõi DOM giữ nguyên; đã đối chiếu phạm vi `childList`, `characterData`, `subtree` với [MDN — MutationObserver.observe](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver/observe). Đã tìm trong `modern-web-guidance` về quan sát thay đổi DOM/chữ; không có guide chuyên biệt áp dụng cho lỗi phân loại này.
+
+**Kết quả sau sửa:**
+
+- `npm test`: **99/99 đạt**. `npm run build`: đạt.
+- `node tests/recall-browser.mjs`: **6/6 ca đạt**, trên cả hai executable Chromium có sẵn (bộ `browser` và `browser-current`). Bản gốc được giữ nguyên, có `removedAt` và hiện đúng trong bong bóng. Hai ca tin thường thực sự mang câu báo xóa vẫn được lưu như tin thường. Ca không từng bắt được nội dung giữ thông báo gốc và được đếm `visible.unmatched=1`; sáu ca có bản lưu là `visible.restored=6`, `visible.waitingForDom=0`.
+- `node tests/bridge-browser.mjs`: đạt, gồm nhãn chứa câu thu hồi cho chat mã hóa (bản lưu tới trước/sau DOM) và chat nhóm. Nguồn dữ liệu vẫn ghi được tin chưa hiển thị, cứu lịch sử, ghép nhiều thu hồi và giữ nguyên hợp đồng gọi của Messenger.
+- `node tests/browser.mjs`: đạt toàn bộ, gồm ghi/lưu/hiện lại, reload, alias E2EE, chống gắn nhầm hàng tái sử dụng, tin có HTML, bật/tắt và tín hiệu đã đọc.
+- `node tests/adapter-browser.mjs`: đạt; thay đổi chữ/ảnh, cuộn, popup mở muộn, React tái sử dụng node, vượt giới hạn vùng theo dõi và sửa lại bong bóng bị Facebook ghi đè.
+- `node tests/bulk.mjs`: đạt; 384 tin ban đầu, 192 thu hồi đồng thời, thu hồi nhiều đợt, DOM tới muộn, alias qua reload, không đoán trường hợp mơ hồ.
+- `node tests/media-browser.mjs` và `node tests/viewer-browser.mjs`: đạt; ảnh/voice giữ đúng byte qua thu hồi/reload, ảnh hiện tại chỗ dù worker bận hoặc DOM bị vẽ lại, trình xem/phóng to/chuyển ảnh và dọn tài nguyên hoạt động.
+- `git diff --check`: đạt. Không chạy lại toàn bộ `npm run verify`; ca mới đã được thêm vào lệnh đó cho các lượt kiểm toàn bộ sau.
+
+Báo cáo sau sửa và ảnh: `test-results/recall-browser/report.json`, `restored.png`. Tất cả lượt thử dùng dữ liệu giả lập, profile riêng, không mở Chrome cá nhân hoặc gửi tin nhắn thật.
+
+**Giới hạn.** Đây là lỗi có bằng chứng trước/sau trong pipeline của extension, chưa phải xác nhận nguyên nhân duy nhất trên cuộc trò chuyện thật trong ảnh. Bản 0.4.2 cần Reload extension và tải lại tab Facebook/Messenger. Không thay dữ liệu lịch sử đã bị 0.4.1 nhận nhầm: nội dung gốc có thể còn trong lịch sử sửa, nhưng bản sửa không tự chọn lại bản cũ hoặc đoán ghép mã tin đã mất liên kết. Tin chưa từng được lưu vẫn không thể khôi phục chỉ từ thông báo thu hồi.
+
+---
+
 # Kết quả kiểm thử 0.4.1 — điều tra dấu chưa đọc
 
 Ngày: 14/11/2026. Source build: `0.4.1-archive-v1`.
@@ -38,13 +65,15 @@ Ngày: 11–12/11/2026. Source build: `0.4.0-archive-v1`.
 | Self chat: thu hồi nhanh (~12 s), thu hồi thường, sửa rồi thu hồi, tải lại rồi thu hồi, trả lời rồi thu hồi | Đạt |
 | Self chat: một ảnh và album hai ảnh bị thu hồi | Đạt, có người gửi và giờ gửi |
 | Bản cuối kết nối cả hai đường dữ liệu trên Facebook thật | Đạt, 0 thủ tục không đọc được |
+| **Chat nhóm** (không mã hóa, bản 0.4.0, 12/11): 5 tin nhận, 3 tin bị thu hồi với mọi người | Đạt: cả 5 có người gửi và giờ gửi từ nguồn dữ liệu; 3 tin thu hồi hiện lại đúng ô, 2 tin đối chứng không đổi |
 | Lỗi của nguồn mới qua mọi lượt | 0 |
 
 Hiệu năng (đo riêng bằng Node, không phải trên Facebook): dưới 1 µs cho mỗi lô sự kiện thường, khoảng 4 µs cho mỗi tin.
 
 **Chưa đạt hoặc chưa thử**
 
-- Thu hồi trong **chat nhóm** với bản cuối: chưa thử trên Facebook thật. Bằng chứng hiện có là bài test tự động và một lượt đầu dò chỉ-đọc cho thấy đúng chuỗi `LSInsertMessage` → `LSEditMessage` → `LSDeleteThenInsertMessage` (cùng ID, `isUnsent`).
+- Chat nhóm khi **không có cửa sổ chat nào mở**: chưa tách riêng được. Ở trang chủ, Facebook tự bật cửa sổ chat nhỏ khi có tin nhóm tới, nên cách đọc giao diện cũng thấy tin. Bằng chứng nguồn dữ liệu tự bắt được là số đếm của nó tăng đúng theo từng tin và từng lần thu hồi, và bản lưu có người gửi, giờ gửi (cách đọc giao diện không có).
+- Tin nhóm bị sửa: chưa bắt từ nguồn dữ liệu (`LSEditMessage` chưa được đọc).
 - Ảnh trong chat chưa mở: không lưu được. Ảnh nhận không được trang tạo qua `URL.createObjectURL` trong lúc thử.
 - "Xóa ở phía tôi" từ tài khoản khác: mới có test tự động.
 - Offline rồi online lại, chuyển tài khoản, kho đầy, tin tự xóa lúc hết hạn (thời hạn thử là 24 giờ): chưa thử.

@@ -1,6 +1,16 @@
 # PitoFacebookFixer
 
-Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.4.1.
+Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.4.2.
+
+## Bản 0.4.2: nhận đúng trạng thái thu hồi khi nhãn hàng chứa câu báo xóa
+
+Đã tái hiện lỗi **bắt và lưu được nội dung gốc nhưng không hiện lại**: khi `aria-label` của hàng chứa cả câu “Bạn đã xóa một tin nhắn”, bộ đọc giao diện coi câu báo xóa là nội dung tin thường. Vì vậy nó không yêu cầu đọc bản lưu; nếu mã tin giữ nguyên, câu báo xóa còn trở thành bản hiện tại trong kho (nội dung cũ vào lịch sử sửa).
+
+Đã sửa cách phân biệt nội dung thật và thông báo thu hồi. Nhãn mô tả giao diện không còn được dùng làm bằng chứng đây là tin thường; nội dung có nguồn xác định từ model hoặc trường nội dung vẫn giữ nguyên, kể cả khi người dùng thực sự gửi câu “You unsent a message”. Không đổi schema, quyền hoặc dữ liệu kho cũ.
+
+`npm run test:recall` kiểm từng khâu lưu → nhận thu hồi → đọc kho → hiện trong bong bóng, bằng extension thật và dữ liệu giả lập: 6 ca EN/VI, giữ mã/đổi mã; thêm ca thiếu bản gốc để phân biệt với lỗi hiển thị. **Chưa xác nhận trên cuộc trò chuyện thật trong ảnh người dùng.** Chi tiết và bằng chứng trước/sau: [TEST_RESULTS.md](TEST_RESULTS.md).
+
+Cập nhật: bản đã build nằm trong `dist`. Bấm **Reload** extension ở `chrome://extensions` hoặc `edge://extensions`, kiểm tra phiên bản **0.4.2**, rồi **tải lại tất cả tab Facebook/Messenger**. Bản sửa ngăn nhận nhầm ở các lượt quan sát mới; không tự khôi phục bản hiện tại đã bị bản cũ ghi thành câu báo xóa hoặc đoán ghép những mã tin cũ chưa có liên kết. Có thể xem nội dung trước đó trong lịch sử sửa nếu kho còn giữ.
 
 ## Bản 0.4.1: giữ tín hiệu đã đọc cho chat nổi trên Facebook
 

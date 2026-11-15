@@ -135,9 +135,11 @@ export function describeRow(row, skipped = () => {}, options = {}) {
   const leafText = leaves.length === 1 ? textWithEmoji(leaves[0]) : null;
   // textContent, not innerText: reading innerText forces a layout on every row.
   const rowText = () => leaves.map(node => node.textContent || "").find(tombstone) || leafText || row.textContent || "";
-  // Known message content wins over tombstone wording: a person can literally
-  // send "You unsent a message" as an ordinary message.
-  const hasKnownContent = typeof text === "string" && text.length > 0;
+  // Only a message model or an explicit payload identifies literal user text.
+  // aria-label describes the displayed bubble, including recall notices; using
+  // labelledText here would save that notice as an edit instead of restoring.
+  const knownContent = message?.text || explicitText;
+  const hasKnownContent = typeof knownContent === "string" && knownContent.length > 0;
   const removed = !!restored || message?.removed || row.getAttribute("data-is-unsent") === "true" || (!hasKnownContent && tombstone(rowText()));
   if (!removed && text == null) {
     // Conservative DOM fallback: a single text bubble, no quote/reply ambiguity.

@@ -4,6 +4,19 @@ Kết quả bản 0.3.0: [TEST_RESULTS.md](TEST_RESULTS.md). Kiểm thử hai t�
 
 Không dùng Chrome cá nhân của người dùng, kể cả chỉ để xem tài khoản đang đăng nhập. Lượt 0.3.0 có một lần lệch quy định này, được ghi lại trong TEST_RESULTS.
 
+## Hồi quy 0.4.2 — câu báo xóa trong nhãn hàng
+
+`npm run test:recall` dùng extension và IndexedDB thật trong profile Chromium riêng, HTTP được thay bằng dữ liệu giả lập. Tắt nguồn bridge trong bài này để xác định riêng từng khâu của nguồn đọc giao diện:
+
+- Xác nhận nội dung gốc đã commit vào kho trước khi chuyển hàng sang thu hồi.
+- Nhãn `aria-label` chứa cả câu báo xóa; kiểm “Bạn đã xóa một tin nhắn”, “An đã thu hồi một tin nhắn”, “You unsent a message”, mỗi câu với mã tin giữ nguyên và mã tin đổi qua thay node trực tiếp.
+- Sau thu hồi, nội dung gốc trong kho phải giữ nguyên, `removedAt` phải được ghi và nội dung phải hiện trong đúng bong bóng. Mã cũ thất bại cả 6 ca, dù đã lưu được bản gốc.
+- Tin thường có model hoặc trường nội dung xác định và thực sự chứa câu báo xóa vẫn là tin thường.
+- Thông báo thu hồi không có bản lưu phải giữ nguyên và tăng `visible.unmatched`, tách biệt với `visible.waitingForDom` (đã đọc được bản lưu, chưa tìm được chỗ hiển thị).
+- Báo cáo và ảnh: `test-results/recall-browser/report.json`, `restored.png`; báo cáo mã cũ: `before-fix.json` khi chạy đối chiếu.
+
+`tests/bridge-browser.mjs` cũng dùng nhãn chứa câu thu hồi ở ca chat mã hóa và chat nhóm, gồm thứ tự bản lưu tới trước/sau hàng DOM. Fixture đạt không xác nhận nguyên nhân duy nhất cho cuộc trò chuyện trong ảnh; cần kiểm trên tài khoản thử nghiệm riêng để kết luận Facebook thật.
+
 ## Hồi quy 0.4.1 — tín hiệu đã đọc của chat nổi
 
 `npm run test:browser` dùng Chromium với profile mới, extension thật và HTTP được thay bằng dữ liệu giả lập. Trên URL bảng tin `/`, sau khi cấu hình `antiReload=true` đã được áp dụng:

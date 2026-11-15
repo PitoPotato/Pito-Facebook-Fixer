@@ -97,14 +97,14 @@ try{
   await page.evaluate(()=>fb.dispatch([{tag:'DeleteMessages',value:{threadJid:'20002@msgr',messages:[{msgId:'20002@msgr.7600000000000000002',ts:1794400200}]}},
     {tag:'NewMsg',value:{msgId:'20002@msgr.7600000000000000102',chatJid:'20002@msgr',type_:'Revoked',sender:'20002',ts:1794400100,isAuthorMe:false}}]));
   await until(async()=>!!(await record('msgr.7600000000000000002'))?.removedAt,'Recall from the data source was not recorded');
-  await page.evaluate(()=>fb.render('20002@msgr.7600000000000000102','<span dir="auto">Pito unsent a message</span>'));
+  await page.evaluate(()=>fb.render('20002@msgr.7600000000000000102','<span dir="auto">Pito unsent a message</span>','At 01:00, Pito: Pito unsent a message'));
   await until(async()=>(await page.locator('[data-message-id="20002@msgr.7600000000000000102"]').innerText()).includes('PFF tin chưa hiển thị'),'Tombstone with the new ID did not show the saved text');
   report.recallMappedToTombstone=true;
 
   // 3. A tombstone already on screen before the recall is committed is read again.
   await page.evaluate(()=>{fb.dispatch([{tag:'NewMsg',value:{msgId:'20002@msgr.7600000000000000003',chatJid:'20002@msgr',type_:'Text',content:fb.encode('PFF tin thứ ba'),sender:'20002',ts:1794400300}}]);});
   await until(async()=>!!await record('msgr.7600000000000000003'),'third message');
-  await page.evaluate(()=>{fb.render('20002@msgr.7600000000000000103','<span dir="auto">Pito unsent a message</span>');});
+  await page.evaluate(()=>{fb.render('20002@msgr.7600000000000000103','<span dir="auto">Pito unsent a message</span>','At 01:00, Pito: Pito unsent a message');});
   await sleep(600);
   await page.evaluate(()=>fb.dispatch([{tag:'DeleteMessages',value:{threadJid:'20002@msgr',messages:[{msgId:'20002@msgr.7600000000000000003',ts:1794400400}]}},
     {tag:'NewMsg',value:{msgId:'20002@msgr.7600000000000000103',chatJid:'20002@msgr',type_:'Revoked',sender:'20002',ts:1794400300}}]));
@@ -168,7 +168,7 @@ try{
   await until(async()=>{const r=await record('mid.$gAAAAAnhom0001');return r?.text==='PFF tin nhóm'&&r.senderId==='20003'&&r.sentAt===1794402000000&&r.replyText==='PFF câu được trả lời';},'A group message was not saved from the store procedure');
   assert.equal(await page.locator('[data-message-id="mid.$gAAAAAnhom0001"]').count(),0);
   // Recall keeps the ID and sets isUnsent; the same row then shows the saved text.
-  await page.evaluate(()=>{fb.store('LSDeleteThenInsertMessage',{id:'mid.$gAAAAAnhom0001',text:null,ts:1794402000000,sender:20003,unsent:true});fb.render('mid.$gAAAAAnhom0001','<span dir="auto">Pito unsent a message</span>');});
+  await page.evaluate(()=>{fb.store('LSDeleteThenInsertMessage',{id:'mid.$gAAAAAnhom0001',text:null,ts:1794402000000,sender:20003,unsent:true});fb.render('mid.$gAAAAAnhom0001','<span dir="auto">Pito unsent a message</span>','At 01:00, Pito: Pito unsent a message');});
   await until(async()=>!!(await record('mid.$gAAAAAnhom0001'))?.removedAt,'A group recall was not recorded');
   await until(async()=>(await page.locator('[data-message-id="mid.$gAAAAAnhom0001"]').innerText()).includes('PFF tin nhóm'),'A recalled group message was not shown in its row');
   // A message only present in Messenger's store (loaded earlier) is rescued at recall.
