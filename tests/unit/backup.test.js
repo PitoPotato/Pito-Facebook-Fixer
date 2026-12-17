@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive } from "../src/archive.js";
-import { createBackup, restoreBackup } from "../src/backup.js";
-import { DEFAULTS, DAY } from "../src/shared.js";
-import { decodeBase64 } from "../src/media.js";
-import { deriveKey, vaultBytes } from "../src/vault.js";
+import { Archive } from "../../src/archive.js";
+import { createBackup, restoreBackup } from "../../src/backup.js";
+import { DEFAULTS, DAY } from "../../src/shared.js";
+import { decodeBase64 } from "../../src/media.js";
+import { deriveKey, vaultBytes } from "../../src/vault.js";
 
 const PASSWORD = "backup password 1";
 const create = () => new Archive(`backup-${crypto.randomUUID()}`);

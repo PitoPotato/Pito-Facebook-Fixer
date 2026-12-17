@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifySender, senderDiagnostics } from "../src/sender.js";
+import { classifySender, senderDiagnostics } from "../../src/sender.js";
 
 const id = "abcdefghijklmnopabcdefghijklmnop";
 const page = extra => ({ id, url: "https://www.facebook.com/messages/t/20002/", origin: "https://www.facebook.com",

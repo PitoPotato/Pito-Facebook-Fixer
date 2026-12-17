@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive } from "../src/archive.js";
-import { DEFAULTS } from "../src/shared.js";
-import { decodeBase64 } from "../src/media.js";
+import { Archive } from "../../src/archive.js";
+import { DEFAULTS } from "../../src/shared.js";
+import { decodeBase64 } from "../../src/media.js";
 
 const PASSWORD = "correct horse battery";
 const create = () => new Archive(`vault-${crypto.randomUUID()}`);
