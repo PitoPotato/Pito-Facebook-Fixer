@@ -638,5 +638,53 @@
   "cleanFiles": {
     "en": "Clean up files",
     "vi": "Dọn riêng tệp"
+  },
+  "labels": {
+    "en": "Labels & folders",
+    "vi": "Nhãn & thư mục"
+  },
+  "chatLabelsSwitch": {
+    "en": "Label, filter and group chats",
+    "vi": "Gắn nhãn, lọc và gom đoạn chat"
+  },
+  "chatLabelsHelp": {
+    "en": "Your own labels and folders for Messenger chats, on facebook.com and in the Messenger popover.",
+    "vi": "Nhãn và thư mục do bạn tự tạo cho đoạn chat Messenger, ở trang facebook.com/messages và trong ô chat Messenger."
+  },
+  "labelsEyebrow": {
+    "en": "SORT YOUR CHATS",
+    "vi": "SẮP XẾP ĐOẠN CHAT"
+  },
+  "labelsTitle": {
+    "en": "Labels & folders.",
+    "vi": "Nhãn & thư mục."
+  },
+  "labelsIntro": {
+    "en": "Make your own labels to filter chats, right in Messenger's tab row, and folders that fold several chats into one row.",
+    "vi": "Tự tạo nhãn để lọc chat ngay trên hàng tab của Messenger, và thư mục để gom nhiều chat thành một dòng."
+  },
+  "labelsListTitle": {
+    "en": "Your labels",
+    "vi": "Nhãn của bạn"
+  },
+  "labelsHelp": {
+    "en": "Changes save automatically. Use the arrow to change the order.",
+    "vi": "Thay đổi được lưu tự động. Dùng mũi tên để đổi thứ tự."
+  },
+  "labelsAdd": {
+    "en": "Add label",
+    "vi": "Thêm nhãn"
+  },
+  "labelsNote": {
+    "en": "In Messenger, hover over a chat and press the tag button to label it, put it in a folder, or make a new label or folder. Click a folder's row to open it; its ⋯ button renames it, changes its icon or deletes it. Filters and folders cover only the chats Facebook has loaded. Everything stays in this browser and doesn't appear in the Messenger app.",
+    "vi": "Trong Messenger, rê chuột lên đoạn chat rồi bấm nút hình nhãn để gắn nhãn, cho vào thư mục, hoặc tạo nhãn/thư mục mới. Bấm vào dòng thư mục để mở; nút ⋯ của nó để đổi tên, đổi biểu tượng hoặc xóa. Bộ lọc và thư mục chỉ áp dụng cho các chat Facebook đã tải. Mọi thứ chỉ lưu trong trình duyệt này, không hiện trên app Messenger."
+  },
+  "foldersListTitle": {
+    "en": "Your folders",
+    "vi": "Thư mục của bạn"
+  },
+  "foldersAdd": {
+    "en": "Add folder",
+    "vi": "Thêm thư mục"
   }
 }
