@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { requestKind } from "../src/protocol.js";
-import { normalizeSettings, supportedURL, MiB, canonicalMessageId } from "../src/shared.js";
+import { requestKind } from "../../src/protocol.js";
+import { normalizeSettings, supportedURL, MiB, canonicalMessageId } from "../../src/shared.js";
 
 test("optimistic and acknowledged Messenger IDs have the same canonical identity",()=>{
   const sequence="7523088985468546888";

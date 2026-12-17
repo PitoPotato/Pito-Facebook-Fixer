@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS } from "../src/shared.js";
+import { DEFAULTS } from "../../src/shared.js";
 
 const id="abcdefghijklmnopabcdefghijklmnop";
 let receive,startup,installed;
@@ -13,7 +13,7 @@ globalThis.chrome={
     session:{get:async key=>({[key]:session[key]}),set:async values=>{Object.assign(session,values);},remove:async key=>{delete session[key];}}},
   tabs:{query:async()=>[],sendMessage:async()=>{}},alarms:{create:async()=>{},onAlarm:{addListener:()=>{}}},
 };
-await import("../src/background.js");
+await import("../../src/background.js");
 const owner={id,url:`chrome-extension://${id}/options.html`,origin:`chrome-extension://${id}`};
 const page={id,tab:{id:7,url:"https://www.facebook.com/"},url:"https://www.facebook.com/messages/t/20002/",origin:"https://www.facebook.com"};
 const rpc=(message,sender=page)=>new Promise(resolve=>receive(message,sender,resolve));

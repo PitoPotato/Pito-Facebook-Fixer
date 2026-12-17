@@ -1,5 +1,5 @@
 // Synthetic performance check for chat labels and folders. Fixtures only.
-//   PFF_PERF_VARIANTS="none,base=/path/to/old/dist,current=dist" node tests/labels-perf.mjs
+//   PFF_PERF_VARIANTS="none,base=/path/to/old/dist,current=dist" node tests/perf/labels.mjs
 // Each variant runs two scenes and reports the browser's own main-thread time
 // (script, style recalculation, layout) while the page keeps changing:
 //   feed  – a busy news feed and no chat list open (most of Facebook's time)

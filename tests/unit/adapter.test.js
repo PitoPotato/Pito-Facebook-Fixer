@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tombstone } from "../src/adapter.js";
-import { messageMeta } from "../src/shared.js";
+import { tombstone } from "../../src/adapter.js";
+import { messageMeta } from "../../src/shared.js";
 
 test("recall wording is recognized for the supported Facebook languages", () => {
   for (const text of [

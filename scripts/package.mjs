@@ -13,5 +13,5 @@ with zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED) as archive:
  for document in sys.argv[3:]:
   item=pathlib.Path(document)
   archive.write(item,('docs/'+item.name) if item.parent.name=='docs' else item.name)
-`, path.resolve("dist"), output, ...["README.md", "QA.md", "TEST_RESULTS.md","UI_RESEARCH.md","docs/brand-guidelines.md"].map(file => path.resolve(file))], { stdio: "inherit" });
+`, path.resolve("dist"), output, ...["README.md","CHANGELOG.md","docs/testing.md","docs/test-results.md","docs/ui-research.md","docs/brand-guidelines.md"].map(file => path.resolve(file))], { stdio: "inherit" });
 console.log(output);

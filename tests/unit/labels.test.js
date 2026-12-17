@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, mergeLabels, rememberNames, newCategoryId, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../src/labels-core.js';
-import { normalizeSettings } from '../src/shared.js';
+import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, mergeLabels, rememberNames, newCategoryId, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../../src/labels-core.js';
+import { normalizeSettings } from '../../src/shared.js';
 
 const FB = 'https://www.facebook.com';
 test('thread IDs come from chat links only', () => {

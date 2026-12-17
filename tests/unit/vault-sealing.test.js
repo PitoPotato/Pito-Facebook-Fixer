@@ -2,11 +2,11 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive } from "../src/archive.js";
-import { restoreBackup } from "../src/backup.js";
-import { DEFAULTS } from "../src/shared.js";
-import { decodeBase64 } from "../src/media.js";
-import { deriveKey, vaultBytes } from "../src/vault.js";
+import { Archive } from "../../src/archive.js";
+import { restoreBackup } from "../../src/backup.js";
+import { DEFAULTS } from "../../src/shared.js";
+import { decodeBase64 } from "../../src/media.js";
+import { deriveKey, vaultBytes } from "../../src/vault.js";
 
 const PASSWORD = "correct horse battery";
 const create = () => new Archive(`review-${crypto.randomUUID()}`);

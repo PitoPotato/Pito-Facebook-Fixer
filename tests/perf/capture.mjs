@@ -1,5 +1,5 @@
 // Synthetic performance comparison. Fixtures only, never a real account.
-//   node tests/perf-browser.mjs                       current dist, plus "none"
+//   node tests/perf/capture.mjs                       current dist, plus "none"
 //   PFF_PERF_VARIANTS="none,baseline=path,current=dist" PFF_PERF_ROUNDS=3
 // Results: test-results/perf/<label>.json
 import {chromium} from 'playwright';
