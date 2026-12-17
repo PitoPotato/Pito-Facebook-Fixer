@@ -463,6 +463,14 @@
     "en": "Save recalled messages",
     "vi": "Lưu tin thu hồi"
   },
+  "popupLabels": {
+    "en": "Chat labels & folders",
+    "vi": "Nhãn và thư mục chat"
+  },
+  "popupLabelsHelp": {
+    "en": "Filter and group chats in Messenger",
+    "vi": "Lọc và gom đoạn chat trong Messenger"
+  },
   "popupCaptureHelp": {
     "en": "Text, emoji, photos and voice notes",
     "vi": "Văn bản, emoji, ảnh và voice"
@@ -496,8 +504,8 @@
     "vi": "Xuất bản sao lưu"
   },
   "backupExportHelp": {
-    "en": "Creates an encrypted file you keep yourself. Removing the extension deletes the archive, but not this file. Nothing is uploaded.",
-    "vi": "Tạo một tệp đã mã hóa do bạn tự giữ. Gỡ extension sẽ xóa kho nhưng không xóa tệp này. Không có gì được tải lên."
+    "en": "Creates an encrypted file you keep yourself, with saved messages and your chat labels and folders. Removing the extension deletes the archive, but not this file. Nothing is uploaded.",
+    "vi": "Tạo một tệp đã mã hóa do bạn tự giữ, gồm tin đã lưu cùng nhãn và thư mục chat. Gỡ extension sẽ xóa kho nhưng không xóa tệp này. Không có gì được tải lên."
   },
   "backupPassword": {
     "en": "Backup password",

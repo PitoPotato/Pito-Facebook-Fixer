@@ -161,6 +161,24 @@ export function describeRow(row, skipped = () => {}, options = {}) {
     media,waitingVoice,kind:!media.length&&emojiOnly(text)?'emoji':undefined,truncated: !removed && (text||'').length > MAX_TEXT, ...details };
 }
 
+// A chat in the conversation list is a [role=row] too, but it is a link to a
+// conversation, not a message. Reading it costs a React walk and counts as an
+// unidentified message, so it is left alone: rows the labels feature marked or
+// copied, and rows that are mostly one link to /t/<id> without a message ID.
+const THREAD_LINK = /\/(?:messages\/(?:e2ee\/)?)?t\/[^/?#]+\/?$/;
+export function chatListRow(row) {
+  if (row.hasAttribute("data-pff-cl-thread") || row.closest("[data-pff-cl-ui]")) return true;
+  if (row.hasAttribute("data-message-id") || row.hasAttribute("data-mid") || row.id.startsWith("mid.") || row.getAttribute("role") !== "row") return false;
+  // Inside a conversation, a message that is only a chat link is still a message.
+  if (row.closest('[role="log"]') || !row.closest('[role="grid"]')) return false;
+  for (const link of row.querySelectorAll('a[href*="/t/"]')) {
+    let path = "";
+    try { path = new URL(link.getAttribute("href"), location.origin).pathname; } catch {}
+    if (THREAD_LINK.test(path) && link.textContent.length * 2 >= row.textContent.length) return true;
+  }
+  return false;
+}
+
 const SCROLL_QUIET_MS = 120, SCROLL_MAX_WAIT_MS = 400, MAX_SCOPES = 64, SCOPE_PRUNE_MS = 30000;
 const SCOPE_SELECTOR = '[data-thread-id],[data-thread-key],[role="log"],[role="dialog"],[role="grid"]';
 const DETAIL_OPTIONS = { subtree: true, characterData: true, attributes: true, attributeFilter: ["src", "srcset", "alt"] };
@@ -218,6 +236,7 @@ export function installMessageAdapter(config, emit, count) {
     scrollTimer = setTimeout(flushScroll, Math.max(0, Math.min(SCROLL_QUIET_MS, scrollDeadline - now)));
   }, { capture: true, passive: true });
   const queue = row => {
+    if (chatListRow(row)) return true;
     const accepted = pending.has(row) || pending.size < 256;
     if (accepted) pending.add(row); else requestSweep();
     if (!timer) timer = setTimeout(process, 120);

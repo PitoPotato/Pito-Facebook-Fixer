@@ -72,17 +72,48 @@ function normalizeMap(value, known) {
   }
   return out;
 }
+// A chat's display name is kept only while it has a label or a folder, so a
+// filed chat that Messenger has not loaded yet can still be listed by name.
+// It is the name shown in the chat list, never message text.
+function normalizeNames(value, threads, folderOf) {
+  const out = {};
+  for (const account of new Set([...Object.keys(threads), ...Object.keys(folderOf)])) {
+    const map = value?.[account];
+    if (!map || typeof map !== 'object') continue;
+    const names = {};
+    for (const thread of Object.keys({ ...threads[account], ...folderOf[account] })) {
+      const name = cleanName(map[thread]);
+      if (name) names[thread] = name;
+    }
+    if (Object.keys(names).length) out[account] = names;
+  }
+  return out;
+}
 export function normalizeLabels(value) {
   const categories = normalizeCategories(value?.categories), folders = normalizeFolders(value?.folders);
-  return {
-    version: 2, categories, folders,
-    threads: normalizeMap(value?.threads, new Set(categories.map(item => item.id))),
-    folderOf: normalizeMap(value?.folderOf, new Set(folders.map(item => item.id))),
-  };
+  const threads = normalizeMap(value?.threads, new Set(categories.map(item => item.id)));
+  const folderOf = normalizeMap(value?.folderOf, new Set(folders.map(item => item.id)));
+  return { version: 2, categories, folders, threads, folderOf, names: normalizeNames(value?.names, threads, folderOf) };
+}
+// Remembers the names of filed chats as they appear in the list. Returns the
+// object it was given when nothing changed, so the caller can skip a write.
+export function rememberNames(data, account, names) {
+  const labels = normalizeLabels(data);
+  if (!ACCOUNT.test(account || '') || !names || typeof names !== 'object') throw Error('errInvalidRequest');
+  const mine = { ...(labels.names[account] || {}) };
+  let changed = false;
+  for (const [thread, value] of Object.entries(names).slice(0, 200)) {
+    const name = cleanName(value);
+    if (!THREAD.test(thread) || !name || mine[thread] === name) continue;
+    mine[thread] = name; changed = true;
+  }
+  if (!changed) return data;
+  const next = normalizeLabels({ ...labels, names: { ...labels.names, [account]: mine } });
+  return JSON.stringify(next.names) === JSON.stringify(labels.names) ? data : next;
 }
 // What a Facebook tab needs: the lists, and one account's assignments.
 export const labelsForAccount = (labels, account) => ({ categories: labels.categories, folders: labels.folders,
-  threads: labels.threads[account] || {}, folderOf: labels.folderOf[account] || {} });
+  threads: labels.threads[account] || {}, folderOf: labels.folderOf[account] || {}, names: labels.names?.[account] || {} });
 
 function assignIn(labels, field, list, account, thread, id) {
   if (!ACCOUNT.test(account || '') || !THREAD.test(thread || '')) throw Error('errInvalidRequest');
@@ -144,4 +175,42 @@ export function visibleFor(filter, category) {
   if (!filter || filter === 'all') return true;
   if (filter === 'none') return !category;
   return category === filter;
+}
+
+// Brings labels from a backup into the current data without losing anything:
+// a label or folder with the same name (any case) is reused, a new one is added
+// while there is room, and a chat already filed here keeps its current place.
+export function mergeLabels(data, incoming) {
+  let labels = normalizeLabels(data);
+  const from = normalizeLabels(incoming), key = name => name.toLocaleLowerCase();
+  const categoryIds = new Map(), folderIds = new Map();
+  for (const item of from.categories) {
+    const name = item.name || '';
+    let found = name && labels.categories.find(entry => key(entry.name) === key(name));
+    if (!found && !name) found = labels.categories.find(entry => entry.id === item.id && !entry.name);
+    if (found) { categoryIds.set(item.id, found.id); continue; }
+    if (!name || labels.categories.length >= MAX_CATEGORIES) continue;
+    const out = createCategory(labels, name, item.color); labels = out.labels; categoryIds.set(item.id, out.id);
+  }
+  for (const item of from.folders) {
+    const found = labels.folders.find(entry => key(entry.name) === key(item.name));
+    if (found) { folderIds.set(item.id, found.id); continue; }
+    if (labels.folders.length >= MAX_FOLDERS) continue;
+    const out = createFolder(labels, item.name, item.icon); labels = out.labels; folderIds.set(item.id, out.id);
+  }
+  let chats = 0;
+  const fill = (field, ids) => {
+    const all = { ...labels[field] };
+    for (const [account, map] of Object.entries(from[field])) {
+      const mine = { ...(all[account] || {}) };
+      for (const [thread, id] of Object.entries(map)) if (!mine[thread] && ids.has(id)) { mine[thread] = ids.get(id); chats++; }
+      if (Object.keys(mine).length) all[account] = mine;
+    }
+    labels = normalizeLabels({ ...labels, [field]: all });
+  };
+  fill('threads', categoryIds); fill('folderOf', folderIds);
+  const names = { ...labels.names };
+  for (const [account, map] of Object.entries(from.names)) names[account] = { ...map, ...(names[account] || {}) };
+  labels = normalizeLabels({ ...labels, names });
+  return { labels, chats };
 }

@@ -108,3 +108,12 @@ test("unknown or malformed fields in an authenticated backup never reach the arc
   assert.equal(row.seal, undefined); assert.equal(row.evil, undefined); assert.deepEqual(row.meta, { senderName: "A" });
   assert.equal((await db.list({ state: "all" })).rows[0].text, "ok");
 });
+
+test("chat labels travel in the closing frame and a backup without them still opens", async () => {
+  const labels = { categories: [{ id: "c1", name: "Work", color: "#e5484d" }], folders: [], threads: { "1": { t: "c1" } }, folderOf: {} };
+  const db = await filled(), { blob } = await createBackup(db, PASSWORD, { labels });
+  const result = await restoreBackup(create(), asFile(blob), PASSWORD, DEFAULTS);
+  assert.deepEqual(result.labels, labels);
+  const plain = await createBackup(db, PASSWORD);
+  assert.equal("labels" in await restoreBackup(create(), asFile(plain.blob), PASSWORD, DEFAULTS), false);
+});
