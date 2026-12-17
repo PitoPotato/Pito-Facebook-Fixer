@@ -1,6 +1,17 @@
 # PitoFacebookFixer
 
-Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.6.0.
+Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.7.0.
+
+## Bản 0.7.0: chat chưa tải, sao lưu nhãn và nhẹ hơn
+
+- **Chat đã xếp nhưng Messenger chưa tải vẫn hiện.** Khi gắn nhãn hoặc đưa vào thư mục, extension nhớ tên chat như danh sách hiển thị (chỉ tên, không đọc tin nhắn). Thư mục đếm đủ số chat và liệt kê cả chat chưa tải theo tên; bộ lọc nhãn hiện thêm mục **Chưa tải trong danh sách**. Bấm để mở chat đó.
+- **Nhãn và thư mục có trong bản sao lưu `.pffbak`.** Khi nhập, nhãn/thư mục trùng tên được dùng lại, chat đã được xếp chỗ khác giữ nguyên. Bản sao lưu cũ vẫn nhập được; bản mới vẫn mở được bằng bản cũ (chỉ không có nhãn).
+- **Trang cài đặt:** bấm số chat ở mỗi nhãn/thư mục để xem danh sách chat, mở chat hoặc bỏ chat ra. **Popup** có công tắc **Nhãn và thư mục chat**.
+- **Nhẹ hơn:** phần nhãn không còn quét lại khi bảng tin hoặc cuộc trò chuyện thay đổi, mỗi hàng chỉ đo kiểu hiển thị một lần, bản sao chat trong thư mục không đọc lại HTML. Phần lưu tin không đọc hàng của danh sách chat như tin nhắn nữa (bộ đếm "thiếu mã tin" trong Chẩn đoán bớt nhiễu).
+- Mở **Tin nhắn chờ/Lưu trữ** nhận thêm nhiều ngôn ngữ của Facebook; nếu không nhận ra, menu của Messenger được để mở để bạn tự chọn. Trên messenger.com dùng đúng đường dẫn.
+- Chẩn đoán ghi đúng phiên bản; lưu cài đặt không còn gửi thông báo hai lần tới tab Facebook; `npm run check` chạy cả test nhãn; thêm `npm run test:labels-perf`.
+
+Kiểm thử: xem [TEST_RESULTS.md](TEST_RESULTS.md). Cập nhật: **Reload** extension, kiểm tra phiên bản **0.7.0**, tải lại tab Facebook. Tên chat chỉ được nhớ sau khi chat hiện trong danh sách ít nhất một lần với bản 0.7.0.
 
 ## Bản 0.6.0: nhãn tự quản lý và thư mục gom chat
 

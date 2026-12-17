@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, newCategoryId, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../src/labels-core.js';
+import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, mergeLabels, rememberNames, newCategoryId, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../src/labels-core.js';
 import { normalizeSettings } from '../src/shared.js';
 
 const FB = 'https://www.facebook.com';
@@ -128,4 +128,34 @@ test('filters', () => {
 test('the chat labels switch is on by default and kept when off', () => {
   assert.equal(normalizeSettings({}).chatLabels, true);
   assert.equal(normalizeSettings({ chatLabels: false }).chatLabels, false);
+});
+
+test('a backup merges labels by name and never moves a chat already filed', () => {
+  let mine = createCategory({}, 'Work').labels;
+  mine = assignThread(mine, '1', 'kept', 'c1');
+  let theirs = createCategory({}, 'Family').labels;
+  theirs = createCategory(theirs, 'work').labels; // same name, other case
+  theirs = createFolder(theirs, 'Trips', '✈️').labels;
+  theirs = assignThread(theirs, '1', 'kept', 'c1');
+  theirs = assignThread(theirs, '1', 'new', 'c2');
+  theirs = assignFolder(theirs, '2', 'other', 'f1');
+  const { labels, chats } = mergeLabels(mine, theirs);
+  assert.deepEqual(labels.categories.map(item => item.name), ['Work', 'Family']);
+  assert.equal(labels.threads['1'].kept, 'c1');
+  assert.equal(labels.threads['1'].new, 'c1');
+  assert.equal(labels.folders[0].name, 'Trips');
+  assert.equal(labels.folderOf['2'].other, labels.folders[0].id);
+  assert.equal(chats, 2);
+  assert.deepEqual(mergeLabels(labels, theirs).labels, labels);
+});
+
+test('chat names are kept only for filed chats and an unchanged name writes nothing', () => {
+  let labels = createCategory({}, 'Work').labels;
+  labels = assignThread(labels, '1', 'a', 'c1');
+  const named = rememberNames(labels, '1', { a: ' Ann ', b: 'Bob', 'bad id!': 'x' });
+  assert.deepEqual(named.names, { '1': { a: 'Ann' } });
+  assert.equal(rememberNames(named, '1', { a: 'Ann' }), named);
+  assert.deepEqual(labelsForAccount(named, '1').names, { a: 'Ann' });
+  assert.deepEqual(assignThread(named, '1', 'a', null).names, {}, 'unfiling a chat forgets its name');
+  assert.throws(() => rememberNames(named, 'x', {}), /errInvalidRequest/);
 });

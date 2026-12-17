@@ -20,9 +20,17 @@ import { tr } from './i18n.js';
   if (window.__pffLabels) return;
   Object.defineProperty(window, '__pffLabels', { value: true });
   const UI = 'data-pff-cl-ui', ROW = 'data-pff-cl-thread', ITEM = 'data-pff-cl-item', HIDDEN = 'data-pff-cl-hidden', TABS = 'data-pff-cl-tabs';
-  const MENU_ITEMS = { requests: /đang chờ|request/i, archived: /lưu trữ|archiv/i };
-  const barInfo = new WeakMap(), expanded = new Set();
-  let enabled = false, language = 'en', categories = [], folders = [], threads = {}, folderOf = {}, account = null, filter = 'all';
+  // Messenger's options menu is found by its wording in Facebook's common
+  // languages (English and Vietnamese checked on Facebook, the rest from
+  // published translations). When none matches, the menu is left open for
+  // the user instead of being closed.
+  const MENU_ITEMS = {
+    requests: /đang chờ|request|solicitud|demande|anfrage|richiest|solicitaç|permintaan|คำขอ|istek|prośb|запрос|リクエスト|요청|請求|请求/i,
+    archived: /lưu trữ|archiv|arquivad|arsip|เก็บถาวร|arşiv|архив|アーカイブ|보관|封存|归档/i,
+  };
+  const barInfo = new WeakMap(), expanded = new Set(), placed = new WeakSet();
+  let enabled = false, language = 'en', categories = [], folders = [], threads = {}, folderOf = {}, names = {}, account = null, filter = 'all';
+  let nameTimer = null, unsavedNames = {};
   let observer = null, scanTimer = null, menu = null, menuFor = null, style = null, lastError = '';
   const t = (key, params) => tr(key, language, params);
   const errorText = code => /^err[A-Z]/.test(code) && tr(code, language) !== code ? tr(code, language) : code;
@@ -40,6 +48,7 @@ import { tr } from './i18n.js';
     folders = Array.isArray(labels.folders) ? labels.folders : [];
     threads = labels.threads && typeof labels.threads === 'object' ? labels.threads : {};
     folderOf = labels.folderOf && typeof labels.folderOf === 'object' ? labels.folderOf : {};
+    names = labels.names && typeof labels.names === 'object' ? labels.names : {};
     if (filter !== 'all' && filter !== 'none' && !categories.some(item => item.id === filter)) setFilter('all', false);
     schedule(true);
   }
@@ -135,6 +144,50 @@ import { tr } from './i18n.js';
     return nearest && nearest.querySelectorAll('[role=tab]').length >= 3 ? rows.find(info => info.scope.contains(grid)) : null;
   }
 
+  // ---- chats that are filed but not loaded --------------------------------
+  // Messenger keeps only part of the list in the page. A filed chat's name, as
+  // the list shows it, is remembered so it can be listed while it is not loaded.
+  function rowName(row) {
+    const link = row.querySelector('a[href*="/t/"]');
+    if (!link) return '';
+    const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.data.trim();
+      if (text && !walker.currentNode.parentElement?.closest(`[${UI}]`)) return text.slice(0, MAX_NAME);
+    }
+    return '';
+  }
+  function noteName(thread, row) {
+    if (!threads[thread] && !folderOf[thread]) return;
+    const name = rowName(row);
+    if (!name || names[thread] === name || unsavedNames[thread] === name) return;
+    unsavedNames[thread] = name;
+    if (!nameTimer) nameTimer = setTimeout(saveNames, 1500);
+  }
+  async function saveNames() {
+    nameTimer = null;
+    const batch = unsavedNames; unsavedNames = {};
+    if (!account || !Object.keys(batch).length) return;
+    names = { ...names, ...batch };
+    try { await rpc({ type: 'labelNames', account, names: batch }); } catch { /* shown again on the next pass */ }
+  }
+  const nameFor = thread => names[thread] || t('chatFallback', { id: thread.length > 12 ? thread.slice(-6) : thread });
+  // Opens a chat that is not in the page: a link inside the list, clicked, lets
+  // Messenger open it the way it opens its own links.
+  function openThread(thread, near) {
+    const prefix = /(^|\.)messenger\.com$/.test(location.hostname) ? '/t/' : '/messages/t/';
+    const link = el('a', { href: `${prefix}${encodeURIComponent(thread)}/`, [HIDDEN]: '' });
+    (near?.isConnected ? near : document.body).append(link);
+    link.click(); link.remove();
+  }
+  function missingButton(thread) {
+    const name = nameFor(thread), button = el('button', { type: 'button', class: 'pff-cl-missing', 'data-open-thread': thread, title: t('chatNotLoaded') });
+    button.append(el('span', { class: 'pff-cl-initial', 'aria-hidden': 'true' }, [...name][0]?.toUpperCase() || '?'),
+      el('span', { class: 'pff-cl-missing-text' }));
+    button.lastChild.append(el('strong', {}, name), el('small', {}, t('chatNotLoaded')));
+    return button;
+  }
+
   // ---- rendering ----------------------------------------------------------
   function el(tag, attributes = {}, text) {
     const node = document.createElement(tag);
@@ -156,9 +209,9 @@ import { tr } from './i18n.js';
   });
   const chevronIcon = () => svg(['m6 9 6 6 6-6']);
   const moreIcon = () => svg(['M5 12h.01', 'M12 12h.01', 'M19 12h.01']);
-  function renderBar(bar, info, visibleCount) {
+  function renderBar(bar, info, visibleCount, unloaded = []) {
     const tabs = [...info.tablist.querySelectorAll('[role=tab]')].map(tab => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected') === 'true' }));
-    const key = JSON.stringify([language, filter, categories, tabs, !!info.options, visibleCount === 0]);
+    const key = JSON.stringify([language, filter, categories, tabs, !!info.options, visibleCount === 0, unloaded.map(nameFor)]);
     if (bar.dataset.key === key) return;
     bar.dataset.key = key;
     bar.replaceChildren();
@@ -174,7 +227,11 @@ import { tr } from './i18n.js';
     add({ 'data-open': 'requests' }, t('labelRequests'), false);
     if (info.options) add({ 'data-open': 'archived' }, t('labelArchived'), false);
     bar.append(row);
-    if (visibleCount === 0) bar.append(el('p', { class: 'pff-cl-empty', role: 'status' }, t('labelEmpty')));
+    if (unloaded.length) {
+      const more = el('div', { class: 'pff-cl-unloaded', role: 'group', 'aria-label': t('labelUnloaded', { count: unloaded.length }) });
+      more.append(el('p', { class: 'pff-cl-empty' }, t('labelUnloaded', { count: unloaded.length })), ...unloaded.slice(0, 30).map(missingButton));
+      bar.append(more);
+    } else if (visibleCount === 0) bar.append(el('p', { class: 'pff-cl-empty', role: 'status' }, t('labelEmpty')));
   }
   // Marks one chat row and says whether it passes the label filter.
   function decorate({ row, item, thread }, filtered) {
@@ -183,7 +240,8 @@ import { tr } from './i18n.js';
     item.setAttribute(ITEM, '');
     if (category) { row.setAttribute('data-pff-cl-cat', category.id); row.style.setProperty('--pff-cl-color', category.color); }
     else if (row.hasAttribute('data-pff-cl-cat')) { row.removeAttribute('data-pff-cl-cat'); row.style.removeProperty('--pff-cl-color'); }
-    if (getComputedStyle(row).position === 'static') row.setAttribute('data-pff-cl-rel', '');
+    // Reading a computed style forces a style pass, so each row is checked once.
+    if (!placed.has(row)) { placed.add(row); if (getComputedStyle(row).position === 'static') row.setAttribute('data-pff-cl-rel', ''); }
     let button = row.querySelector(`:scope > .pff-cl-tag`);
     if (!button) {
       button = el('button', { type: 'button', class: 'pff-cl-tag', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
@@ -208,13 +266,15 @@ import { tr } from './i18n.js';
     return wrap;
   }
   // One row per folder, before the most recent of its loaded chats.
-  function renderFolder(folder, members, visible) {
-    const first = members[0].item, parent = first.parentElement;
+  // A folder none of whose chats is loaded goes after the loaded chats.
+  function renderFolder(folder, members, visible, missing, last) {
+    const first = members[0]?.item, parent = (first || last).parentElement;
     let box = parent.querySelector(`:scope > .pff-cl-folder[data-folder="${CSS.escape(folder.id)}"]`);
     if (!box) box = el('div', { class: 'pff-cl-folder', 'data-folder': folder.id });
-    if (box.nextSibling !== first) parent.insertBefore(box, first);
-    const open = expanded.has(folder.id), hasUnread = visible.some(entry => unread(entry.row));
-    const key = JSON.stringify([language, folder, visible.length, hasUnread, open]);
+    if (first) { if (box.nextSibling !== first) parent.insertBefore(box, first); }
+    else if (box.previousSibling !== last) last.after(box);
+    const open = expanded.has(folder.id), hasUnread = visible.some(entry => unread(entry.row)), count = visible.length + missing.length;
+    const key = JSON.stringify([language, folder, count, hasUnread, open]);
     if (box.dataset.key !== key) {
       box.dataset.key = key;
       box.replaceChildren();
@@ -222,7 +282,7 @@ import { tr } from './i18n.js';
       const toggle = el('button', { type: 'button', class: 'pff-cl-folder-toggle', 'aria-expanded': String(open), 'data-toggle': folder.id });
       toggle.append(el('span', { class: 'pff-cl-folder-icon', 'aria-hidden': 'true' }, folder.icon),
         el('span', { class: 'pff-cl-folder-text' }), chevronIcon());
-      toggle.querySelector('.pff-cl-folder-text').append(el('strong', {}, folder.name), el('small', {}, t('folderCount', { count: visible.length })));
+      toggle.querySelector('.pff-cl-folder-text').append(el('strong', {}, folder.name), el('small', {}, t('folderCount', { count })));
       if (hasUnread) toggle.classList.add('pff-cl-unread');
       const more = el('button', { type: 'button', class: 'pff-cl-folder-more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'data-folder-menu': folder.id, 'aria-label': t('folderOptions', { name: folder.name }), title: t('folderOptions', { name: folder.name }) });
       more.append(moreIcon());
@@ -231,11 +291,14 @@ import { tr } from './i18n.js';
     }
     // Copies follow the real rows: rebuilt only when a row changes.
     const list = box.querySelector('.pff-cl-folder-members');
-    const signature = open ? visible.map(entry => entry.thread + ':' + entry.row.innerHTML.length + ':' + entry.row.textContent.length).join('|') : '';
+    // Text and element count catch a new preview, time or status without
+    // serialising the rows' markup on every pass.
+    const signature = open ? [...visible.map(entry => entry.thread + ':' + entry.row.getElementsByTagName('*').length + ':' + entry.row.textContent),
+      ...missing.map(thread => thread + ':' + nameFor(thread))].join('|') + language : '';
     if (list.dataset.signature !== signature) {
       list.dataset.signature = signature;
       if (menuFor && list.contains(menuFor)) closeMenu();
-      list.replaceChildren(...(open ? visible.map(memberCopy) : []));
+      list.replaceChildren(...(open ? [...visible.map(memberCopy), ...missing.map(missingButton)] : []));
     }
     return box;
   }
@@ -243,12 +306,14 @@ import { tr } from './i18n.js';
     scanTimer = null;
     if (!enabled || !account) return;
     ensureStyle();
-    const lists = collect(), rows = tabRows(), shown = new Map(), boxes = new Set();
+    const lists = collect(), rows = tabRows(), shown = new Map(), boxes = new Set(), unloadedOf = new Map();
     for (const [grid, entries] of lists) {
       const info = tabRowOf(grid, rows);
       let count = 0;
       const byFolder = new Map();
+      const loaded = new Set();
       for (const entry of entries) {
+        loaded.add(entry.thread); noteName(entry.thread, entry.row);
         const passes = decorate(entry, !!info), folder = info && folderFor(entry.thread);
         if (folder) {
           if (!byFolder.has(folder)) byFolder.set(folder, { members: [], visible: [] });
@@ -259,12 +324,29 @@ import { tr } from './i18n.js';
         if (passes && !folder) entry.item.removeAttribute(HIDDEN); else entry.item.setAttribute(HIDDEN, '');
         if (passes) count++;
       }
-      for (const [folder, { members, visible }] of byFolder) {
-        const box = renderFolder(folder, members, visible);
-        if (visible.length) box.removeAttribute(HIDDEN); else box.setAttribute(HIDDEN, '');
-        boxes.add(box);
+      if (info) {
+        // Filed chats this list has not loaded: listed by name in their folder,
+        // or under the tab row while their label is the filter.
+        const missingIn = new Map(), unloaded = [];
+        for (const thread of new Set([...Object.keys(folderOf), ...Object.keys(threads)])) {
+          if (loaded.has(thread) || !visibleFor(filter, threads[thread])) continue;
+          const folder = folderFor(thread);
+          if (folder) { if (!missingIn.has(folder)) missingIn.set(folder, []); missingIn.get(folder).push(thread); }
+          else if (filter !== 'all' && filter !== 'none') unloaded.push(thread);
+        }
+        for (const folder of missingIn.keys()) if (!byFolder.has(folder)) byFolder.set(folder, { members: [], visible: [] });
+        const last = entries.at(-1)?.item;
+        for (const folder of folders) {
+          const group = byFolder.get(folder);
+          if (!group || !last) continue;
+          const missing = missingIn.get(folder) || [];
+          const box = renderFolder(folder, group.members, group.visible, missing, last);
+          if (group.visible.length || missing.length) box.removeAttribute(HIDDEN); else box.setAttribute(HIDDEN, '');
+          boxes.add(box);
+        }
+        shown.set(info, (shown.get(info) || 0) + count);
+        unloadedOf.set(info, unloaded);
       }
-      if (info) shown.set(info, (shown.get(info) || 0) + count);
     }
     for (const box of document.querySelectorAll('.pff-cl-folder')) if (!boxes.has(box)) box.remove();
     const bars = new Set(), collapsed = new Set();
@@ -276,7 +358,7 @@ import { tr } from './i18n.js';
       if (!bar) bar = el('div', { class: 'pff-cl-bar' });
       if (bar.previousSibling !== block) block.after(bar);
       barInfo.set(bar, info);
-      renderBar(bar, info, filter === 'all' ? null : shown.get(info) || 0);
+      renderBar(bar, info, filter === 'all' ? null : shown.get(info) || 0, unloadedOf.get(info) || []);
       bars.add(bar);
     }
     for (const node of document.querySelectorAll(`[${TABS}]`)) if (!collapsed.has(node)) node.removeAttribute(TABS);
@@ -426,9 +508,10 @@ import { tr } from './i18n.js';
         const item = [...document.querySelectorAll('[role=menu] [role=menuitem]')].find(node => MENU_ITEMS[kind].test(node.textContent));
         if (item) { item.click(); return; }
       }
-      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      // The menu opened but its wording is unknown: the user picks from it.
+      if (document.querySelector('[role=menu] [role=menuitem]')) return;
     }
-    if (kind === 'requests') location.assign('/messages/requests/');
+    if (kind === 'requests') location.assign(/(^|\.)messenger\.com$/.test(location.hostname) ? '/requests/' : '/messages/requests/');
   }
   // A copy in an open folder clicks the real chat row, hidden in the list.
   function openMember(member) {
@@ -439,6 +522,7 @@ import { tr } from './i18n.js';
   const stop = event => { event.preventDefault(); event.stopPropagation(); };
   const KEYS = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input'];
   const OURS = '.pff-cl-tag,.pff-cl-bar,.pff-cl-menu,.pff-cl-folder';
+  const QUIET = `[${UI}],[role=article],[role=log],[role=feed]`;
   // Capture phase, so Facebook's own row handlers never see these clicks.
   function onPointer(event) {
     const target = event.target instanceof Element ? event.target : null;
@@ -456,6 +540,8 @@ import { tr } from './i18n.js';
     if (more) { stop(event); if (menuFor === more) closeMenu(); else openFolderMenu(more, keyboard); return; }
     const toggle = target.closest('[data-toggle]');
     if (toggle) { stop(event); const id = toggle.dataset.toggle; if (expanded.has(id)) expanded.delete(id); else expanded.add(id); schedule(true); return; }
+    const missing = target.closest('[data-open-thread]');
+    if (missing) { stop(event); openThread(missing.dataset.openThread, missing.closest('[role=grid]') || missing.closest('.pff-cl-bar')?.parentElement); return; }
     const member = target.closest('.pff-cl-member');
     if (member) { stop(event); openMember(member); return; }
     const chip = target.closest('.pff-cl-chip');
@@ -549,6 +635,14 @@ import { tr } from './i18n.js';
 .pff-cl-folder-members:empty{display:none}
 .pff-cl-member{position:relative;cursor:pointer}
 .pff-cl-folder-toggle:focus-visible,.pff-cl-folder-more:focus-visible{outline:2px solid var(--accent,#0866ff);outline-offset:-2px}
+.pff-cl-missing{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:6px 8px;border:0;border-radius:8px;background:transparent;color:var(--primary-text,#080809);font-family:inherit;text-align:left;cursor:pointer}
+.pff-cl-missing:hover{background:var(--hover-overlay,rgba(0,0,0,.05))}
+.pff-cl-missing:focus-visible{outline:2px solid var(--accent,#0866ff);outline-offset:-2px}
+.pff-cl-initial{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--secondary-button-background,#e2e5e9);font-size:16px;font-weight:600;color:var(--secondary-text,#65686c)}
+.pff-cl-missing-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.pff-cl-missing-text strong{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pff-cl-missing-text small{font-size:12px;color:var(--secondary-text,#65686c)}
+.pff-cl-unloaded{margin-top:4px}
 .pff-cl-caption{margin:4px 10px 2px;font-size:12px;font-weight:600;color:var(--secondary-text,#65686c)}
 .pff-cl-glyph{width:20px;text-align:center;flex:none;font-size:16px}
 .pff-cl-create{color:var(--accent,#0866ff)!important}
@@ -573,8 +667,10 @@ import { tr } from './i18n.js';
     if (!observer) {
       observer = new MutationObserver(records => {
         for (const record of records) {
-          const node = record.target;
-          if (node instanceof Element && node.closest(`[${UI}]`)) continue;
+          const node = record.target instanceof Element ? record.target : record.target.parentElement;
+          // Our own nodes, feed posts and open conversations never hold a
+          // chat list; the busy rest of Facebook does not start a pass.
+          if (!node || node.closest(QUIET)) continue;
           schedule(); return;
         }
       });

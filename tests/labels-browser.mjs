@@ -30,7 +30,7 @@ document.addEventListener('click',e=>{
     setTimeout(()=>document.body.append(menu),30);}
   const item=e.target.closest('[role=menuitem]');if(item){window.opened.push(item.textContent);item.closest('[role=menu]').remove();}
 });
-window.rowClicks=0;window.opens=[];window.keys=0;document.addEventListener('click',e=>{const a=e.target.closest('a[role=link]');if(a){e.preventDefault();window.rowClicks++;window.opens.push(a.getAttribute('href'));}});document.addEventListener('keydown',()=>window.keys++);</script></body>`;
+window.rowClicks=0;window.opens=[];window.keys=0;document.addEventListener('click',e=>{const a=e.target.closest('a[href]');if(a){e.preventDefault();window.rowClicks++;window.opens.push(a.getAttribute('href'));}});document.addEventListener('keydown',()=>window.keys++);</script></body>`;
 const context=await chromium.launchPersistentContext(profile,{executablePath:process.env.PFF_TEST_BROWSER||path.resolve('test-results/browser-current/chrome-win64/chrome.exe'),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],viewport:{width:1200,height:700}});
 context.setDefaultTimeout(10000);
 const errors=[];context.on('weberror',e=>errors.push(e.error().message));
@@ -50,6 +50,9 @@ try{
   assert.equal(await page.locator('[role=log] .pff-cl-tag').count(),0);
   assert.deepEqual(await page.locator('#page .pff-cl-chip').allInnerTexts(),['All','Unread','Groups','Communities','Message requests','Archived chats'],'no labels until the user makes some');
   assert.equal(await page.locator('#page .pff-cl-chip[aria-pressed=true]').innerText(),'All','mirrors Messenger\'s selected tab');
+  const tabStatus=()=>ui.evaluate(async()=>{const [tab]=await chrome.tabs.query({url:'https://www.facebook.com/*'});return chrome.tabs.sendMessage(tab.id,{type:'tabStatus'});});
+  await sleep(1500);
+  assert.ok(((await tabStatus()).counters.missingMessageId||0)<=1,'chat list rows are not read as messages (only the one message row without an ID is)');
   console.log('PASS one tab row in Messenger\'s order with no default labels; original tabs collapsed');
 
   await page.locator('#page .pff-cl-chip',{hasText:'Groups'}).click();
@@ -103,7 +106,14 @@ try{
   await openTag('#popover','222');await ask(/New folder/,'Team');
   await openTag('#popover','444');await page.locator('.pff-cl-menu').getByRole('menuitemradio',{name:'Team',exact:true}).click();
   await until(()=>page.evaluate(()=>{const folder=document.querySelector('#popover .pff-cl-folder');return folder&&folder.querySelector('small').textContent==='2 chats'&&folder.nextElementSibling?.querySelector('[data-pff-cl-thread="222"]')&&document.querySelectorAll('#popover .wrap[data-pff-cl-hidden]').length===2;}),'two chats fold into one folder row where the newer one was');
-  assert.equal(await page.evaluate(()=>document.querySelector('#page .pff-cl-folder small').textContent),'1 chats','each list folds the chats it has loaded');
+  await until(()=>page.evaluate(()=>document.querySelector('#page .pff-cl-folder small')?.textContent==='2 chats'),'a list counts filed chats it has not loaded, too');
+  await page.locator('#page .pff-cl-folder-toggle').click();
+  await until(()=>page.evaluate(()=>document.querySelectorAll('#page .pff-cl-member').length===1&&document.querySelector('#page .pff-cl-missing strong')?.textContent==='Chat 444'),'a chat this list has not loaded is listed by the name it had in the other list');
+  await page.locator('#page .pff-cl-missing').click();
+  await until(()=>page.evaluate(()=>window.opens.at(-1)==='/messages/t/444/'),'clicking it opens the chat through a link');
+  await page.locator('#page .pff-cl-folder-toggle').click();
+  await until(async()=>await page.locator('#popover .pff-cl-folder-toggle').getAttribute('aria-expanded')==='false','closed again');
+  await page.evaluate(()=>{window.opens=[];});
   assert.equal(await page.locator('#popover .pff-cl-folder-toggle').getAttribute('aria-expanded'),'false');
   await page.locator('#popover .pff-cl-folder-toggle').click();
   await until(()=>page.evaluate(()=>document.querySelectorAll('#popover .pff-cl-member').length===2),'opening the folder shows its chats');
@@ -114,7 +124,7 @@ try{
 
   await page.locator('#page .pff-cl-folder-head').hover();await page.locator('#page .pff-cl-folder-more').click();
   await ask(/Rename/,'Dev team');
-  await until(()=>page.evaluate(()=>[...document.querySelectorAll('.pff-cl-folder strong')].every(n=>n.textContent==='Dev team')&&document.querySelectorAll('.pff-cl-folder').length===2),'renamed from its menu');
+  await until(()=>page.evaluate(()=>[...document.querySelectorAll('.pff-cl-folder-text strong')].every(n=>n.textContent==='Dev team')&&document.querySelectorAll('.pff-cl-folder').length===2),'renamed from its menu');
   await page.locator('#page .pff-cl-folder-head').hover();await page.locator('#page .pff-cl-folder-more').click();
   await page.locator('.pff-cl-menu [data-icon="🎮"]').click();
   await until(()=>page.evaluate(()=>document.querySelector('#page .pff-cl-folder-icon').textContent==='🎮'),'icon picked from the grid');
@@ -126,6 +136,16 @@ try{
   await page.locator('#page .pff-cl-chip',{hasText:'All'}).click();
   assert.equal(await page.evaluate(()=>window.keys),0);
   console.log('PASS folders are renamed and get a new icon from their own menu, and follow label filters');
+
+  await rpc({type:'labelAssign',account:'10001',thread:'9999',category:'c1'});
+  await page.locator('#page .pff-cl-chip').filter({hasText:/^Important$/}).click();
+  await until(()=>page.evaluate(()=>document.querySelector('#page .pff-cl-unloaded .pff-cl-missing strong')?.textContent==='Chat …9999'),'a labelled chat the list has not loaded is offered under the filter').catch(async e=>{console.log(await page.evaluate(()=>document.querySelector('#page .pff-cl-bar').outerHTML));console.log(JSON.stringify((await rpc({type:'labels'})).labels));throw e;});
+  await page.locator('#page .pff-cl-unloaded .pff-cl-missing').click();
+  await until(()=>page.evaluate(()=>window.opens.at(-1)==='/messages/t/9999/'),'and opens from there');
+  await page.locator('#page .pff-cl-chip',{hasText:'All'}).click();
+  await until(()=>page.evaluate(()=>!document.querySelector('.pff-cl-unloaded')),'All lists only the page\'s own chats');
+  await rpc({type:'labelAssign',account:'10001',thread:'9999',category:null});
+  console.log('PASS filed chats that are not loaded are listed by name and open from the folder or the filter');
 
   await until(async()=>(await ui.locator('#folderList .label-row').count())===1,'the folder shows in settings');
   const folderName=ui.locator('#folderList .label-row [data-field=name]');await folderName.fill('Crew');await folderName.press('Enter');

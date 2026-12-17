@@ -26,7 +26,7 @@ async function sealFrame(key, headerHash, index, json, binaries) {
   const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad(headerHash, index) }, key, plain));
   return new Blob([u32(data.length), iv, data]);
 }
-export async function createBackup(archive, passphrase, { onProgress = () => {} } = {}) {
+export async function createBackup(archive, passphrase, { onProgress = () => {}, labels = null } = {}) {
   if (!validPassword(passphrase)) throw Error("errPasswordShort");
   const vault = await archive.vaultHandle(true), salt = random(16);
   const header = encode({ format: 1, kdf: { name: "PBKDF2", hash: "SHA-256", iterations: PBKDF2_ITERATIONS, salt: base64(salt) }, createdAt: Date.now() });
@@ -44,7 +44,9 @@ export async function createBackup(archive, passphrase, { onProgress = () => {} 
       parts.push(await sealFrame(key, headerHash, index++, exported.json, exported.binaries)); onProgress(++count);
     }
   } while (after);
-  parts.push(await sealFrame(key, headerHash, index, { end: true, count }, []));
+  // Chat labels ride in the closing frame. Older versions read only `end` and
+  // `count` there, so they still open a backup made by this one.
+  parts.push(await sealFrame(key, headerHash, index, { end: true, count, ...(labels ? { labels } : {}) }, []));
   return { blob: new Blob(parts, { type: "application/octet-stream" }), count, skipped, missingFiles };
 }
 const slice = async (file, start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer());
@@ -130,10 +132,13 @@ export async function restoreBackup(archive, file, passphrase, settings, { onPro
   const opened = await openHeader(file, passphrase);
   // Verify the entire file before the first write: a truncated or tampered
   // backup must not leave a half-imported archive behind.
-  let seen = 0, ended = false;
+  let seen = 0, ended = false, labels = null;
   for await (const frame of frames(file, opened)) {
     if (ended) throw Error("errBackupCorrupt");
-    if (frame.json?.end === true) { if (frame.json.count !== seen) throw Error("errBackupCorrupt"); ended = true; } else seen++;
+    if (frame.json?.end === true) {
+      if (frame.json.count !== seen) throw Error("errBackupCorrupt");
+      ended = true; labels = frame.json.labels && typeof frame.json.labels === "object" ? frame.json.labels : null;
+    } else seen++;
   }
   if (!ended) throw Error("errBackupTruncated");
   const result = { imported: 0, duplicates: 0, rejected: 0, expired: 0, invalid: 0 };
@@ -152,5 +157,6 @@ export async function restoreBackup(archive, file, passphrase, settings, { onPro
     if (batch.length >= 16 || batchBytes >= 32 * 1024 * 1024) await flush();
   }
   await flush();
-  return result;
+  // The caller merges these through the worker; they are checked there.
+  return labels ? { ...result, labels } : result;
 }

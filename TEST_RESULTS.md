@@ -1,3 +1,14 @@
+# Kết quả kiểm thử 0.7.0 — chat chưa tải, sao lưu nhãn, hiệu năng
+
+Ngày: 17/12/2026. Dữ liệu giả lập, profile Chrome riêng, HTTP bị chặn. **Chưa thử trên Facebook thật.**
+
+- `npm test`: **114/114 đạt** (thêm: gộp nhãn từ bản sao lưu, nhớ tên chat, nhãn trong khung cuối của `.pffbak` và bản sao lưu không có nhãn). `npm run build`: đạt.
+- `test:labels` **9/9**, gồm ca mới: thư mục đếm và liệt kê chat chưa tải theo tên, bấm để mở; bộ lọc nhãn liệt kê chat chưa tải; hàng danh sách chat không bị đọc như tin nhắn (bộ đếm `missingMessageId` trên fixture: 9 ở 0.6.0, 1 ở 0.7.0 — đúng một hàng tin thật không có mã).
+- Đạt: `browser` 18, `adapter-browser` 4, `bridge-browser`, `recall-browser`, `media-browser` 4, `viewer-browser` 4, `features-browser` 6, `storage-browser`, `settings-browser` 4, `i18n-browser`.
+- `popup-action` không chạy được trong môi trường này (cần màn hình thật); bản 0.6.0 cũng vậy.
+
+**Hiệu năng** (`npm run test:labels-perf`, 3 giây trang thay đổi liên tục, trung vị): trang tin nhắn có 80 chat, 3 nhãn, 1 thư mục đang mở, bảng tin cùng thay đổi. Thời gian script extension thêm vào (so với không cài): 0.6.0 là 114–147 ms, 0.7.0 là 62–78 ms (hai lượt đo). Profile CPU: các hàm của phần nhãn giảm từ khoảng 20 ms xuống khoảng 7 ms mỗi 3 giây; phần còn lại chủ yếu là bộ theo dõi DOM của tính năng lưu tin (`handle`, khoảng 25 ms). Trên bảng tin không mở chat: không khác biệt đáng kể. Tổng thời gian luồng chính dao động quá lớn giữa các lượt để kết luận.
+
 # Kết quả kiểm thử 0.4.2 — có bản gốc nhưng không hiện nội dung thu hồi
 
 Ngày: 15/11/2026. Source build: `0.4.2-archive-v1`.

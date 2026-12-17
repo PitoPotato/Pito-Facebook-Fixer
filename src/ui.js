@@ -6,9 +6,9 @@ import {Archive as MessageArchive} from './archive.js';
 import {createBackup,restoreBackup} from './backup.js';
 import {sessionKeys} from './keys.js';
 import {BUILTIN_NAMES,FOLDER_ICONS,MAX_CATEGORIES,MAX_FOLDERS,MAX_NAME} from './labels-core.js';
-import {createIcons,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder} from 'lucide';
+import {createIcons,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder,X} from 'lucide';
 
-const icons={MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder};
+const icons={MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder,X};
 const paintIcons=()=>createIcons({icons,attrs:{'aria-hidden':'true','stroke-width':1.7}});
 const $=id=>document.getElementById(id),form=$('settings'),popup=document.body.classList.contains('popup');
 let archiveRows=[],archiveViews=[],config=null,lastStats=null,lastTab=null,lastFeedback={key:"reading",state:"saving",params:{}},lastPurge=null,language="en",revision=-1,sequence=0,nextCursor=null,mediaDisposers=[],archiveGeneration=0,archiveLoaded=false,limitsDirty=false,archiveState='removed',archiveQuery='',archiveLocked=false,searchTimer=null,vaultStatus=null,persisted=null,usageBytes=null;
@@ -289,7 +289,8 @@ for(const [input,button] of [['exportPassword','exportBackup'],['exportConfirm',
 protect('exportBackup','exportStatus',async()=>{
  const password=$('exportPassword').value;
  if(password!==$('exportConfirm').value)throw Error('errPasswordMismatch');
- const {blob,count,skipped,missingFiles}=await createBackup(pageArchive,password,{onProgress:done=>setLine('exportStatus','backupWorking',{count:done.toLocaleString(locale())})});
+ let labels=null;try{labels=(await rpc({type:'labels'})).labels;}catch{}
+ const {blob,count,skipped,missingFiles}=await createBackup(pageArchive,password,{labels,onProgress:done=>setLine('exportStatus','backupWorking',{count:done.toLocaleString(locale())})});
  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`pito-archive-${new Date().toISOString().slice(0,10)}.pffbak`;link.click();setTimeout(()=>URL.revokeObjectURL(url),120000);
  clearFields('exportPassword','exportConfirm');setLine('exportStatus',skipped?'backupDoneSkipped':missingFiles?'backupDoneMissing':'backupDone',{count:count.toLocaleString(locale()),skipped:skipped.toLocaleString(locale()),files:missingFiles.toLocaleString(locale())},skipped||missingFiles?'error':'saved');
 });
@@ -298,7 +299,9 @@ protect('importBackup','importStatus',async()=>{
  setLine('importStatus','importVerifying');
  const result=await restoreBackup(pageArchive,file,$('importPassword').value,config,{onProgress:(done,total)=>setLine('importStatus','importWorking',{done:done.toLocaleString(locale()),total:total.toLocaleString(locale())})});
  const {stats}=await rpc({type:'archiveImported'});displayStats(stats);clearFields('importPassword','importFile');
- setLine('importStatus','importDone',result,'saved');if(archiveLoaded)await loadArchive();
+ let labelChats=null;
+ if(result.labels){try{labelChats=(await rpc({type:'labelImport',labels:result.labels})).chats;await loadLabels();}catch{}}
+ setLine('importStatus',labelChats==null?'importDone':'importDoneLabels',{...result,chats:labelChats},'saved');if(archiveLoaded)await loadArchive();
 });
 protect('persistButton','persistState',async()=>{
  persisted=await navigator.storage.persist();renderProtection();
@@ -356,7 +359,10 @@ function renderList(kind){
   const row=document.createElement('div');row.className='label-row';row.dataset.id=item.id;
   const name=document.createElement('input');name.type='text';name.maxLength=MAX_NAME;name.value=item.name;name.dataset.field='name';
   const box=document.createElement('div');box.className='input-unit';box.append(name);
-  const count=document.createElement('small');count.textContent=t('labelCount',{count:(counts[item.id]||0).toLocaleString(locale())});
+  // The count opens the list of chats filed here, each with a link and a way out.
+  const count=document.createElement('button');count.type='button';count.className='label-count';count.dataset.action='chats';
+  count.textContent=t('labelCount',{count:(counts[item.id]||0).toLocaleString(locale())});count.disabled=!counts[item.id];
+  count.setAttribute('aria-expanded',String(openChats.has(item.id)&&!!counts[item.id]));
   const shown=kind==='categories'?labelName(item):item.name;
   const up=labelButton('arrow-up',t('labelUpAria',{name:shown}),'up');up.disabled=index===0;
   const remove=labelButton('trash-2',t(kind==='categories'?'labelDeleteAria':'folderDeleteAria',{name:shown}),'delete');remove.classList.add('danger');
@@ -371,10 +377,23 @@ function renderList(kind){
    name.setAttribute('aria-label',t('folderNameAria'));name.placeholder=t('folderName');
   }
   row.append(first,box,count,up,remove);list.append(row);
+  if(openChats.has(item.id)&&counts[item.id])list.append(chatList(kind,item.id));
  });
  paintIcons();
  $(spec.limit).textContent=t(spec.limitKey,{count:spec.max});$(spec.add).disabled=items.length>=spec.max;
  if(focusId&&focusField)list.querySelector(`.label-row[data-id="${focusId}"] [data-field="${focusField}"],.label-row[data-id="${focusId}"] [data-action="${focusField}"]`)?.focus();
+}
+const openChats=new Set();
+function chatList(kind,id){
+ const box=document.createElement('ul');box.className='label-chats';box.dataset.owner=id;
+ for(const [account,map] of Object.entries(labelData[LISTS[kind].map]||{}))for(const [thread,owner] of Object.entries(map)){
+  if(owner!==id)continue;
+  const item=document.createElement('li'),name=labelData.names?.[account]?.[thread]||t('chatFallback',{id:thread.length>12?thread.slice(-6):thread});
+  const link=document.createElement('a');link.href=`https://www.facebook.com/messages/t/${encodeURIComponent(thread)}/`;link.target='_blank';link.rel='noopener';link.textContent=name;
+  const out=labelButton('x',t(kind==='categories'?'labelChatRemove':'folderChatRemove',{name}),'unfile');out.dataset.account=account;out.dataset.thread=thread;
+  item.append(link,out);box.append(item);
+ }
+ return box;
 }
 function renderLabels(){renderList('categories');renderList('folders');}
 async function loadLabels(){
@@ -399,7 +418,16 @@ for(const kind of Object.keys(LISTS)){
  });
  list.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset?.field){event.preventDefault();event.target.blur();event.target.focus();}});
  list.addEventListener('click',event=>{
-  const button=event.target.closest?.('button[data-action]'),row=button?.closest('.label-row');if(!row||!labelData)return;
+  const button=event.target.closest?.('button[data-action]');
+  if(button?.dataset.action==='unfile'&&labelData){
+   const {account,thread}=button.dataset;$(LISTS[kind].status).textContent=t('saving');
+   rpc(kind==='categories'?{type:'labelAssign',account,thread,category:null}:{type:'labelEdit',op:'assignFolder',account,thread,folder:null})
+    .then(()=>loadLabels()).then(()=>{$(LISTS[kind].status).textContent=t('labelsSaved');})
+    .catch(error=>{$(LISTS[kind].status).textContent=t('saveFailed',{error:localizeError(error.message,language)});});
+   return;
+  }
+  const row=button?.closest('.label-row');if(!row||!labelData)return;
+  if(button.dataset.action==='chats'){const id=row.dataset.id;if(openChats.has(id))openChats.delete(id);else openChats.add(id);renderLabels();list.querySelector(`.label-row[data-id="${id}"] [data-action=chats]`)?.focus();return;}
   const items=[...labelData[kind]],index=items.findIndex(item=>item.id===row.dataset.id);if(index<0)return;
   if(button.dataset.action==='up'&&index>0){[items[index-1],items[index]]=[items[index],items[index-1]];saveList(kind,items);}
   if(button.dataset.action==='delete'){

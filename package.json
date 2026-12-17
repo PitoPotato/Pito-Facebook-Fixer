@@ -1,6 +1,6 @@
 {
   "name": "pito-facebook-fixer",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
     "test:recall": "node tests/recall-browser.mjs",
     "test:popup": "node tests/popup-action.mjs",
     "test:labels": "node tests/labels-browser.mjs",
-    "check": "npm run test && npm run build && npm run test:browser",
+    "test:labels-perf": "node tests/labels-perf.mjs",
+    "check": "npm run test && npm run build && npm run test:browser && npm run test:labels",
     "verify": "node scripts/verify.mjs",
     "package": "node scripts/package.mjs"
   },
