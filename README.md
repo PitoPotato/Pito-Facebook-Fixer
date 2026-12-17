@@ -1,6 +1,47 @@
 # PitoFacebookFixer
 
-Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.4.2.
+Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.6.0.
+
+## Bản 0.6.0: nhãn tự quản lý và thư mục gom chat
+
+- **Không còn nhãn mặc định.** Bạn tự tạo, đổi tên, đổi màu, sắp xếp và xóa nhãn. Tạo ngay trong Messenger: rê chuột lên đoạn chat, bấm nút hình nhãn, chọn **＋ Nhãn mới…**, gõ tên rồi Enter; chat đó được gắn luôn nhãn mới. Nhãn đã tạo ở bản 0.5.x vẫn giữ nguyên cùng các chat đã gắn.
+- **Thư mục gom nhiều chat thành một dòng.** Trong cùng menu nút nhãn: chọn thư mục có sẵn, **＋ Thư mục mới…** hoặc **Bỏ khỏi thư mục**. Các chat trong thư mục được gập vào một dòng thư mục (biểu tượng, tên, số chat, chấm xanh khi có chat chưa đọc) đặt ở vị trí chat mới nhất của nó. Bấm dòng thư mục để mở/gập; bấm một chat trong thư mục là mở đúng chat đó như bình thường.
+- **Quản lý thư mục:** nút **⋯** trên dòng thư mục để **Đổi tên**, chọn biểu tượng trong 24 emoji có sẵn hoặc **Emoji khác…**, và **Xóa thư mục** (chat trở lại danh sách, không mất gì).
+- Trang cài đặt **Nhãn & thư mục** có hai danh sách: nhãn (màu, tên, thứ tự, xóa) và thư mục (biểu tượng, tên, thứ tự, xóa), mỗi dòng có số chat.
+- Bộ lọc nhãn vẫn áp dụng bên trong thư mục; thư mục không còn chat nào khớp thì tạm ẩn. Gõ trong ô tên không kích hoạt phím tắt của Facebook.
+- Giới hạn: 12 nhãn, 20 thư mục. Chỉ áp dụng cho các chat Facebook đã tải; dữ liệu chỉ nằm trong trình duyệt này, theo từng tài khoản Facebook.
+
+Kiểm thử: 111 unit test; `npm run test:labels` 8/8 (tạo nhãn/thư mục từ menu, gập chat, mở chat trong thư mục, đổi tên, đổi icon, bộ lọc, trang cài đặt, công tắc); settings, i18n, features vẫn đạt. Trên Facebook thật (tài khoản test, trang /messages) đã thử: tạo thư mục từ menu, gom 2 chat, mở/gập, bấm chat trong thư mục mở đúng chat, đổi icon, đổi tên, tạo nhãn mới trong menu. Ô chat nổi (popover) dùng cùng cấu trúc đã kiểm ở 0.5.1 nhưng chưa thử riêng phần thư mục.
+
+Cập nhật: **Reload** extension, kiểm tra phiên bản **0.6.0**, tải lại tab Facebook.
+
+## Bản 0.5.1: nhãn nằm chung hàng tab của Messenger
+
+Theo yêu cầu, nhãn không còn là hàng riêng. Hàng tab của Messenger được thay bằng một hàng duy nhất theo thứ tự: **Tất cả · Chưa đọc · Quan trọng · Chính · Ít quan trọng · Nhóm · Cộng đồng · Tin nhắn chờ · Tin nhắn lưu trữ** (các nhãn tự tạo nằm cùng chỗ với nhãn sẵn có). Hàng tự xuống dòng khi khung hẹp.
+
+- Tab gốc của Facebook vẫn nằm trong trang nhưng bị thu gọn; các nút của extension bấm hộ vào tab gốc, nên Facebook vẫn tự lọc *Chưa đọc / Nhóm / Cộng đồng*. Chọn một nhãn thì Messenger được đưa về *Tất cả* rồi mới lọc theo nhãn.
+- *Tin nhắn chờ* và *Tin nhắn lưu trữ* mở qua chính menu tùy chọn của Messenger (chạy được cả trong ô chat). Nếu không tìm thấy menu, *Tin nhắn chờ* mở trang `/messages/requests/`.
+- Bỏ nút *Chưa phân loại* và nút bánh răng khỏi hàng; *Quản lý nhãn* vẫn có trong menu của nút gắn nhãn.
+- Hàng vẫn giữ khi một tab không có chat nào (ví dụ *Chưa đọc* trống). Danh sách Tin nhắn chờ có hàng tab riêng của Facebook nên không bị thay và không bị lọc. Bộ lọc nhãn không còn nhớ qua lần tải lại trang, giống tab của Facebook.
+
+Đã thử trên Facebook thật bằng bản chèn tạm (tài khoản thử nghiệm): thứ tự hàng, bấm *Chưa đọc / Nhóm / Quan trọng / Tất cả*, mở *Tin nhắn lưu trữ* và *Tin nhắn chờ*. `npm run test:labels` cập nhật theo cấu trúc mới (bản sao ẩn của hàng tab trong ô chat, menu tùy chọn, danh sách Tin nhắn chờ).
+
+Cập nhật: **Reload** extension, kiểm tra phiên bản **0.5.1**, tải lại tab Facebook.
+
+## Bản 0.5.0: gắn nhãn và lọc đoạn chat
+
+Tính năng mới **Gắn nhãn và lọc đoạn chat** (bật sẵn, tắt được ở Tổng quan). Có 3 nhãn sẵn: **Quan trọng**, **Chính**, **Ít quan trọng**; tự thêm tối đa 12 nhãn, đổi tên, màu, thứ tự ở trang cài đặt **Nhãn đoạn chat**.
+
+- Ngay dưới hàng tab *Tất cả / Chưa đọc / Nhóm / Cộng đồng* của Messenger có thêm một hàng nút lọc theo nhãn, ở cả trang `facebook.com/messages` lẫn ô chat Messenger mở từ thanh trên cùng.
+- Rê chuột lên một đoạn chat sẽ hiện nút hình nhãn (cạnh nút "..." của Facebook); bấm để chọn hoặc bỏ nhãn. Chat có nhãn có vạch màu ở mép trái.
+- Nhãn gắn theo mã cuộc trò chuyện trong link `/messages/t/<id>` (kể cả chat mã hóa `/e2ee/t/`), tách theo tài khoản, lưu trong `chrome.storage.local` qua service worker. Không đọc tên hay nội dung chat.
+- Giới hạn: bộ lọc chỉ áp dụng cho các chat Facebook đã tải trong danh sách; khi lọc mà không còn chat nào, thanh lọc nhắc cuộn để tải thêm. Nhãn không đồng bộ sang app Messenger hay máy khác.
+
+Vị trí chèn được đo trên giao diện Facebook thật (tài khoản thử nghiệm, 16/12/2026): danh sách chat là `[role=grid]` gồm các `[role=row]`, nằm sau khối `[role=tablist]`. Chỉ dựa vào role, link và thuộc tính `data-pff-cl-*` của extension, không dùng class sinh tự động của Facebook.
+
+Kiểm thử: `tests/labels.test.js` (dữ liệu nhãn, link, giới hạn) và `npm run test:labels` (Facebook giả lập theo cấu trúc thật: gắn nhãn, lọc ở hai danh sách, chat mới được thêm, React vẽ lại, đổi tên/xóa nhãn từ cài đặt, tắt bật công tắc). Các bài `settings`, `i18n`, `features` cũ vẫn đạt. Đã thử thanh lọc và menu trên ô chat Messenger thật bằng bản chèn tạm (không phải extension đã cài).
+
+Cập nhật: bấm **Reload** extension ở `chrome://extensions`, kiểm tra phiên bản **0.5.0**, rồi tải lại các tab Facebook.
 
 ## Bản 0.4.2: nhận đúng trạng thái thu hồi khi nhãn hàng chứa câu báo xóa
 

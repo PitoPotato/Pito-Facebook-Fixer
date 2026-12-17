@@ -5,9 +5,10 @@ import {tr,localeFor,localizeError} from './i18n.js';
 import {Archive as MessageArchive} from './archive.js';
 import {createBackup,restoreBackup} from './backup.js';
 import {sessionKeys} from './keys.js';
-import {createIcons,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap} from 'lucide';
+import {BUILTIN_NAMES,FOLDER_ICONS,MAX_CATEGORIES,MAX_FOLDERS,MAX_NAME} from './labels-core.js';
+import {createIcons,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder} from 'lucide';
 
-const icons={MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap};
+const icons={MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder};
 const paintIcons=()=>createIcons({icons,attrs:{'aria-hidden':'true','stroke-width':1.7}});
 const $=id=>document.getElementById(id),form=$('settings'),popup=document.body.classList.contains('popup');
 let archiveRows=[],archiveViews=[],config=null,lastStats=null,lastTab=null,lastFeedback={key:"reading",state:"saving",params:{}},lastPurge=null,language="en",revision=-1,sequence=0,nextCursor=null,mediaDisposers=[],archiveGeneration=0,archiveLoaded=false,limitsDirty=false,archiveState='removed',archiveQuery='',archiveLocked=false,searchTimer=null,vaultStatus=null,persisted=null,usageBytes=null;
@@ -31,6 +32,7 @@ function applyLanguage(){
  if(purgeKind&&$('purgeDescription'))$('purgeDescription').textContent=t(purgeTitles[purgeKind]);
  if(lastPurge)renderPurgeResult();
  renderProtection();
+ renderLabels();
 }
 
 async function rpc(message){const result=await chrome.runtime.sendMessage(message);if(!result?.ok)throw Error(result?.error||t('connectionError'));return result;}
@@ -200,7 +202,7 @@ const safely=fn=>async()=>{try{await fn();}catch(error){feedback('operationError
 $('refreshArchive')?.addEventListener('click',safely(()=>loadArchive()));$('nextPage')?.addEventListener('click',safely(()=>loadArchive(nextCursor)));
 $('archiveState')?.addEventListener('change',safely(()=>{archiveState=$('archiveState').value;return loadArchive();}));
 $('archiveSearch')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(safely(()=>{archiveQuery=$('archiveSearch').value.trim();return loadArchive();}),250);});
-function pageKey(){return ['overview','storage','archive','backup','diagnostics'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';}
+function pageKey(){return ['overview','labels','storage','archive','backup','diagnostics'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';}
 function updatePageTitle(){if(popup)return;const name=staticMessages[pageKey()][language];$('currentPage').textContent=name;document.title=`${name} · PitoFacebookFixer`;}
 function navigate(){
  if(popup)return;const key=pageKey();
@@ -209,6 +211,7 @@ function navigate(){
  updatePageTitle();
  if(key==='archive'&&!archiveLoaded)loadArchive().catch(error=>feedback('operationError','error',{error:error.message}));
  if(key==='diagnostics')refreshTab();
+ if(key==='labels')loadLabels();
 }
 addEventListener('hashchange',()=>{navigate();$('mainContent')?.focus({preventScroll:true});});navigate();
 let purgeKind,lastTrigger;
@@ -328,4 +331,96 @@ async function initialize(){
  catch(error){feedback('operationError','error',{error:error.message});}
  refreshProtection().catch(error=>feedback('operationError','error',{error:error.message}));
 }
+// Chat labels and folders. The worker owns the data and its write queue; this
+// page edits the two lists. Text saves on change (blur or Enter), not per key.
+let labelData=null;
+const labelName=category=>category.name||(BUILTIN_NAMES[category.id]?t(BUILTIN_NAMES[category.id]):category.id);
+const LISTS={
+ categories:{list:'labelList',status:'labelStatus',add:'addLabel',limit:'labelLimit',max:MAX_CATEGORIES,limitKey:'labelLimit',none:'labelsNone',map:'threads',rpc:'labelCategories'},
+ folders:{list:'folderList',status:'folderStatus',add:'addFolder',limit:'folderLimit',max:MAX_FOLDERS,limitKey:'folderLimit',none:'foldersNone',map:'folderOf',rpc:'labelFolders'},
+};
+function labelCounts(kind){const counts={};for(const map of Object.values(labelData?.[LISTS[kind].map]||{}))for(const id of Object.values(map))counts[id]=(counts[id]||0)+1;return counts;}
+function labelButton(iconName,label,action){const button=document.createElement('button');button.type='button';button.className='icon-button';button.dataset.action=action;button.setAttribute('aria-label',label);button.title=label;const icon=document.createElement('i');icon.dataset.lucide=iconName;button.append(icon);return button;}
+function iconChoices(){
+ if($('folderIcons'))return;
+ const list=document.createElement('datalist');list.id='folderIcons';
+ for(const icon of FOLDER_ICONS){const option=document.createElement('option');option.value=icon;list.append(option);}
+ document.body.append(list);
+}
+function renderList(kind){
+ const spec=LISTS[kind],list=$(spec.list);if(!list||!labelData)return;
+ const active=document.activeElement,focusId=active?.closest?.('.label-row')?.dataset.id,focusField=active?.dataset?.field||active?.dataset?.action;
+ const counts=labelCounts(kind),items=labelData[kind]||[];list.replaceChildren();
+ if(!items.length){const empty=document.createElement('p');empty.className='label-empty';empty.textContent=t(spec.none);list.append(empty);}
+ items.forEach((item,index)=>{
+  const row=document.createElement('div');row.className='label-row';row.dataset.id=item.id;
+  const name=document.createElement('input');name.type='text';name.maxLength=MAX_NAME;name.value=item.name;name.dataset.field='name';
+  const box=document.createElement('div');box.className='input-unit';box.append(name);
+  const count=document.createElement('small');count.textContent=t('labelCount',{count:(counts[item.id]||0).toLocaleString(locale())});
+  const shown=kind==='categories'?labelName(item):item.name;
+  const up=labelButton('arrow-up',t('labelUpAria',{name:shown}),'up');up.disabled=index===0;
+  const remove=labelButton('trash-2',t(kind==='categories'?'labelDeleteAria':'folderDeleteAria',{name:shown}),'delete');remove.classList.add('danger');
+  let first;
+  if(kind==='categories'){
+   row.style.setProperty('--label-color',item.color);
+   first=document.createElement('input');first.type='color';first.value=item.color;first.dataset.field='color';first.setAttribute('aria-label',t('labelColorAria'));
+   name.setAttribute('aria-label',t('labelNameAria'));name.placeholder=BUILTIN_NAMES[item.id]?t(BUILTIN_NAMES[item.id]):t('labelNew');
+  }else{
+   iconChoices();row.classList.add('folder-row');
+   first=document.createElement('input');first.type='text';first.className='folder-icon';first.value=item.icon;first.maxLength=16;first.dataset.field='icon';first.setAttribute('list','folderIcons');first.setAttribute('aria-label',t('folderIconAria'));first.title=t('folderIconAria');
+   name.setAttribute('aria-label',t('folderNameAria'));name.placeholder=t('folderName');
+  }
+  row.append(first,box,count,up,remove);list.append(row);
+ });
+ paintIcons();
+ $(spec.limit).textContent=t(spec.limitKey,{count:spec.max});$(spec.add).disabled=items.length>=spec.max;
+ if(focusId&&focusField)list.querySelector(`.label-row[data-id="${focusId}"] [data-field="${focusField}"],.label-row[data-id="${focusId}"] [data-action="${focusField}"]`)?.focus();
+}
+function renderLabels(){renderList('categories');renderList('folders');}
+async function loadLabels(){
+ if(!$('labelList'))return;
+ try{labelData=(await rpc({type:'labels'})).labels;renderLabels();}catch(error){$('labelStatus').textContent=t('operationError',{error:localizeError(error.message,language)});}
+}
+async function saveList(kind,items){
+ const spec=LISTS[kind];$(spec.status).textContent=t('saving');
+ try{labelData=(await rpc({type:spec.rpc,[kind]:items})).labels;renderLabels();$(spec.status).textContent=t('labelsSaved');}
+ catch(error){$(spec.status).textContent=t('saveFailed',{error:localizeError(error.message,language)});await loadLabels();}
+}
+for(const kind of Object.keys(LISTS)){
+ const list=$(LISTS[kind].list);if(!list)continue;
+ list.addEventListener('change',event=>{
+  const field=event.target,row=field.closest?.('.label-row');if(!row||!labelData)return;
+  const key=field.dataset.field,value=key==='color'?field.value:field.value.trim();
+  const items=labelData[kind].map(item=>item.id!==row.dataset.id?item:{...item,[key]:value});
+  const edited=items.find(item=>item.id===row.dataset.id);
+  // A name is needed (a pre-0.6 built-in label may stay empty), and so is an icon.
+  if((!edited.name&&!(kind==='categories'&&BUILTIN_NAMES[edited.id]))||(kind==='folders'&&!edited.icon)){renderLabels();return;}
+  saveList(kind,items);
+ });
+ list.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset?.field){event.preventDefault();event.target.blur();event.target.focus();}});
+ list.addEventListener('click',event=>{
+  const button=event.target.closest?.('button[data-action]'),row=button?.closest('.label-row');if(!row||!labelData)return;
+  const items=[...labelData[kind]],index=items.findIndex(item=>item.id===row.dataset.id);if(index<0)return;
+  if(button.dataset.action==='up'&&index>0){[items[index-1],items[index]]=[items[index],items[index-1]];saveList(kind,items);}
+  if(button.dataset.action==='delete'){
+   const count=labelCounts(kind)[row.dataset.id]||0,name=kind==='categories'?labelName(items[index]):items[index].name;
+   if(count&&!confirm(t(kind==='categories'?'labelDeleteConfirm':'folderDeleteConfirm',{name,count:count.toLocaleString(locale())})))return;
+   items.splice(index,1);saveList(kind,items);
+  }
+ });
+}
+async function addItem(kind){
+ const spec=LISTS[kind];if(!labelData||labelData[kind].length>=spec.max)return;
+ try{
+  const result=await rpc({type:'labelEdit',op:kind==='categories'?'createCategory':'createFolder',name:t(kind==='categories'?'labelNew':'folderNew')});
+  labelData=result.labels;renderLabels();
+  const input=$(spec.list).querySelector(`.label-row[data-id="${result.created}"] [data-field="name"]`);input?.focus();input?.select();
+ }catch(error){$(spec.status).textContent=t('saveFailed',{error:localizeError(error.message,language)});}
+}
+$('addLabel')?.addEventListener('click',()=>addItem('categories'));
+$('addFolder')?.addEventListener('click',()=>addItem('folders'));
+chrome.storage.onChanged.addListener((changes,area)=>{
+ // While a name is being typed, a reload would overwrite it; the change event saves it after.
+ if(area==='local'&&changes.chatLabels&&!['name','icon'].includes(document.activeElement?.dataset?.field))loadLabels();
+});
 applyLanguage();applyTheme();initialize();refreshTab();

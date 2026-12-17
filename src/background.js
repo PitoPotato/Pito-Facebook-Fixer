@@ -3,6 +3,7 @@ import { DEFAULTS, MAX_BATCH, messageMeta, normalizeSettings, validId } from "./
 import { classifySender, senderDiagnostics } from "./sender.js";
 import {MAX_ASSETS,MAX_MESSAGE_MEDIA_BYTES,MAX_VIDEO_BYTES,UPLOAD_CHUNK_BYTES,assetLimit,validMediaDescriptor,decodeBase64,readMedia,detectedMime,mediaUrlKey} from './media.js';
 import { sessionKeys } from "./keys.js";
+import { LABELS_KEY, normalizeLabels, labelsForAccount, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder } from "./labels-core.js";
 
 const archive = new Archive(undefined, sessionKeys);
 const SOURCE_BUILD = "0.4.2-archive-v1";
@@ -18,6 +19,22 @@ async function broadcast(message) {
   const tabs = await chrome.tabs.query({ url: ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"] });
   await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, message)));
 }
+// Chat labels live apart from settings and the archive. Their own short queue
+// keeps two tabs labelling at once from overwriting each other, without
+// waiting behind a long media transaction.
+let labelChain = Promise.resolve();
+const readLabels = async () => normalizeLabels((await chrome.storage.local.get(LABELS_KEY))[LABELS_KEY]);
+function writeLabels(change) {
+  const result = labelChain.then(async () => {
+    const next = change(await readLabels());
+    await chrome.storage.local.set({ [LABELS_KEY]: next });
+    broadcast({ type: "labelsUpdate" }).catch(() => {});
+    return next;
+  });
+  labelChain = result.catch(() => {});
+  return result;
+}
+const labelAccount = value => { if (typeof value !== "string" || !/^\d{1,40}$/.test(value)) throw Error("errInvalidRequest"); return value; };
 const exclusive = operation => {
   if (pending >= 16) return Promise.reject(new Error("errBusy"));
   pending++;
@@ -66,6 +83,35 @@ async function dispatch(message, sender) {
   const admin = () => { if (!ownPage) throw new Error("errExtensionOnly"); };
   switch (message.type) {
     case "config": return configuration();
+    case "labels": return ownPage && message.account == null ? { labels: await readLabels() } : { labels: labelsForAccount(await readLabels(), labelAccount(message.account)) };
+    case "labelAssign": {
+      const account = labelAccount(message.account);
+      if (message.category != null && typeof message.category !== "string") throw Error("errInvalidRequest");
+      return { labels: labelsForAccount(await writeLabels(labels => assignThread(labels, account, message.thread, message.category)), account) };
+    }
+    // Facebook tabs can make labels and folders, rename folders, change their
+    // icon and file chats; reordering and bulk edits stay on the settings page.
+    case "labelEdit": {
+      const account = message.account == null && ownPage ? null : labelAccount(message.account);
+      const text = value => value == null || typeof value === "string" ? value : (() => { throw Error("errInvalidRequest"); })();
+      let created = null;
+      const next = await writeLabels(labels => {
+        switch (message.op) {
+          case "createCategory": { const out = createCategory(labels, text(message.name)); created = out.id;
+            return account && message.thread ? assignThread(out.labels, account, message.thread, out.id) : out.labels; }
+          case "createFolder": { const out = createFolder(labels, text(message.name), text(message.icon)); created = out.id;
+            return account && message.thread ? assignFolder(out.labels, account, message.thread, out.id) : out.labels; }
+          case "updateFolder": return updateFolder(labels, text(message.id), { name: text(message.name), icon: text(message.icon) });
+          case "deleteFolder": return deleteFolder(labels, text(message.id));
+          case "assignFolder": if (!account) throw Error("errInvalidRequest"); return assignFolder(labels, account, message.thread, text(message.folder));
+          default: throw Error("errInvalidRequest");
+        }
+      });
+      return { created, labels: account ? labelsForAccount(next, account) : next };
+    }
+    case "labelCategories": admin(); return { labels: await writeLabels(labels => replaceCategories(labels, message.categories)) };
+    case "labelFolders": admin(); return { labels: await writeLabels(labels => replaceFolders(labels, message.folders)) };
+    case "openLabels": await chrome.tabs.create({ url: chrome.runtime.getURL("options.html#labels") }); return {};
     case "assetUpload": return receiveUpload(message, sender);
     case "assetUploadDiscard": {
       for (const id of Array.isArray(message.uploads) ? message.uploads.slice(0, 64) : []) if (uploads.get(id)?.owner === uploadOwner(sender)) uploads.delete(id);
@@ -214,8 +260,8 @@ async function dispatch(message, sender) {
 // Reading a saved file must not wait behind captures (each can fetch media for
 // seconds) or fail because the queue is full: a photo being shown is read in
 // many pieces, and IndexedDB keeps each piece consistent on its own.
-const OWN_QUEUEING = new Set(["config", "assetUpload", "assetUploadDiscard", "capturePolicy", "status", "save", "asset"]);
-const RPC_TYPES = ["config", "observe", "status", "save", "list", "clear", "asset", "capturePolicy", "purgeMedia", "assetUpload", "assetUploadDiscard", "vaultStatus", "vaultEnable", "vaultUnlock", "vaultLock", "vaultDisable", "vaultMigrate", "archiveImported"];
+const OWN_QUEUEING = new Set(["labels", "labelAssign", "labelEdit", "labelCategories", "labelFolders", "openLabels", "config", "assetUpload", "assetUploadDiscard", "capturePolicy", "status", "save", "asset"]);
+const RPC_TYPES = ["labels", "labelAssign", "labelEdit", "labelCategories", "labelFolders", "openLabels", "config", "observe", "status", "save", "list", "clear", "asset", "capturePolicy", "purgeMedia", "assetUpload", "assetUploadDiscard", "vaultStatus", "vaultEnable", "vaultUnlock", "vaultLock", "vaultDisable", "vaultMigrate", "archiveImported"];
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   // Notifications sent to other extension views are not RPC requests. Ignoring
   // them avoids an unrelated listener racing the intended response on Chrome.

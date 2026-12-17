@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PitoFacebookFixer",
-  "version": "0.4.2",
+  "version": "0.6.0",
   "description": "Keep typing focus, reduce automatic Facebook refreshes, and save recalled messages locally. English and Vietnamese.",
   "minimum_chrome_version": "120",
   "permissions": [
@@ -58,7 +58,8 @@
         "https://messenger.com/*"
       ],
       "js": [
-        "content.js"
+        "content.js",
+        "labels.js"
       ],
       "run_at": "document_start"
     }
