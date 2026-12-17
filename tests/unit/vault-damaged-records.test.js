@@ -2,9 +2,9 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive } from "../src/archive.js";
-import { createBackup } from "../src/backup.js";
-import { DEFAULTS } from "../src/shared.js";
+import { Archive } from "../../src/archive.js";
+import { createBackup } from "../../src/backup.js";
+import { DEFAULTS } from "../../src/shared.js";
 
 const VAULT = "vault password 1";
 const message = (id, extra = {}) => ({ account: "10001", thread: "20002", id, text: `Nội dung ${id}`, token: "pff-1", ...extra });

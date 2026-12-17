@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeSettings} from '../src/shared.js';
-import {tr,localeFor,localizeError} from '../src/i18n.js';
+import {normalizeSettings} from '../../src/shared.js';
+import {tr,localeFor,localizeError} from '../../src/i18n.js';
 
 test('English is the default for new and existing settings; language is restricted to en/vi',()=>{
   for(const language of [undefined,'auto','fr','',null])assert.equal(normalizeSettings({language}).language,'en');

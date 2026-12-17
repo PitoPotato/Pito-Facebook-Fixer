@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive, isQuotaError } from "../src/archive.js";
-import { DEFAULTS } from "../src/shared.js";
+import { Archive, isQuotaError } from "../../src/archive.js";
+import { DEFAULTS } from "../../src/shared.js";
 
 // fake-indexeddb has no storage limit. This stands in for a full disk: while
 // `full` says so, a write throws the same error Chrome raises.

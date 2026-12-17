@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Archive} from '../src/archive.js';
-import {DEFAULTS,DAY} from '../src/shared.js';
-import {allowedMediaURL,detectedMime,encodeBase64,decodeBase64,emojiOnly,readMedia,readBlobMedia,assetLimit,cleanFileName,MAX_ASSET_BYTES,MAX_VIDEO_BYTES} from '../src/media.js';
+import {Archive} from '../../src/archive.js';
+import {DEFAULTS,DAY} from '../../src/shared.js';
+import {allowedMediaURL,detectedMime,encodeBase64,decodeBase64,emojiOnly,readMedia,readBlobMedia,assetLimit,cleanFileName,MAX_ASSET_BYTES,MAX_VIDEO_BYTES} from '../../src/media.js';
 
 const png=Uint8Array.from([137,80,78,71,13,10,26,10,...Array(40).fill(0)]);
 const wav=Uint8Array.from([...new TextEncoder().encode('RIFF'),0,0,0,0,...new TextEncoder().encode('WAVE'),...Array(48).fill(0)]);

@@ -1,80 +1,80 @@
-# Nghiên cứu cải thiện phục hồi tin thu hồi trên Messenger
+# Research: better recovery of recalled Messenger messages
 
-Ngày đối chiếu: 03/11/2026. Bản extension được đọc: 0.2.0, commit `e1873b2`.
+Reviewed on 3 November 2026 against extension 0.2.0 (commit `e1873b2`). The data-layer capture proposed here shipped in 0.4.0; see the [changelog](../CHANGELOG.md) and [roadmap](roadmap.md).
 
-## Kết luận
+## Conclusion
 
-Có cơ sở để cải thiện đáng kể **thời điểm và phạm vi thu nhận dữ liệu**, nhưng chưa có bằng chứng rằng Messenger hiện tại luôn gửi lại nội dung gốc cùng cờ thu hồi. Không nên thay kho độc lập bằng một thao tác bỏ `isUnsent`.
+There is a basis for significantly improving **when and how much data is captured**, but no evidence that today's Messenger always resends the original content together with the recall flag. The independent archive should not be replaced by simply clearing `isUnsent`.
 
-Nếu dữ liệu gốc còn trong model/cache cục bộ, có thể hiển thị lại hoặc sao lưu nó. Nếu thiết bị chỉ nhận lệnh thu hồi/tombstone và không còn bản gốc có thể đọc được, đổi cờ không tạo lại được nội dung. Phải phân biệt tin đã đến thiết bị với tin đã được dựng thành hàng chat trên màn hình.
+If the original data is still in the local model or cache, it can be shown again or backed up. If the device only receives a recall command or tombstone and no readable original remains, flipping a flag recreates nothing. A message that has reached the device must be distinguished from one that has been drawn as a chat row.
 
-Đây là nghiên cứu tài liệu và mã nguồn, **không phải kết quả thử nghiệm mới trên Facebook production**. Không truy cập profile hay tài khoản Facebook chính. Giả thuyết về cách Zalo hoạt động do người dùng nêu chưa được kiểm chứng trong nghiên cứu này.
+This is research into documentation and source code, **not a new test on production Facebook**. No personal Facebook profile or account was accessed. A hypothesis from the user about how Zalo works was not verified here.
 
-## Bằng chứng
+## Evidence
 
-1. **Tài liệu chính thức Meta, Messenger End-to-End Encryption Overview**, trang 16, mục Sender Side Backfill: `remove for me` và `unsend` là control message; bản thân các control message này không chứa nội dung tin nhắn. Điều này bác bỏ giả định rằng *chính lệnh thu hồi E2EE* luôn mang lại đầy đủ nội dung gốc. Nó không chứng minh mọi cache/bản sao cục bộ đã mất.
+1. **Meta, Messenger End-to-End Encryption Overview**, page 16, Sender Side Backfill: `remove for me` and `unsend` are control messages that do not contain the message content. This refutes the assumption that *the encrypted recall itself* carries the original. It does not prove every local cache or copy is gone.
    - https://engineering.fb.com/wp-content/uploads/2023/12/MessengerEnd-to-EndEncryptionOverview_12-6-2023.pdf
 
-2. **Mã nguồn bridge mautrix/meta**, commit `62098b768bb36463f39e717bbd0768b54fa0306b` ngày 02/11/2026 UTC: định nghĩa bản ghi có `Text`, `IsUnsent`, `UnsentTimestampMs`; handler `handleDeleteThenInsertMessage` xử lý bản ghi `IsUnsent` như sự kiện xóa theo ID. Sự tồn tại đồng thời các trường này không chứng minh `Text` vẫn chứa nguyên văn sau thu hồi. Đây là implementation reverse engineering của bên thứ ba, không phải hợp đồng API của Meta hoặc bằng chứng về mọi đường E2EE trên trình duyệt.
+2. **mautrix/meta bridge source**, commit `62098b768bb36463f39e717bbd0768b54fa0306b` (2 November 2026 UTC): records have `Text`, `IsUnsent` and `UnsentTimestampMs`; the `handleDeleteThenInsertMessage` handler treats `IsUnsent` records as deletions by ID. The fields coexisting does not prove `Text` still holds the original after a recall. This is a third-party reverse-engineered implementation, not a Meta API contract or evidence about every encrypted path in the browser.
    - https://github.com/mautrix/meta/blob/62098b768bb36463f39e717bbd0768b54fa0306b/pkg/messagix/table/messages.go
    - https://github.com/mautrix/meta/blob/62098b768bb36463f39e717bbd0768b54fa0306b/pkg/connector/handlemeta.go
 
-3. **Mẫu handler Facebook do TextsHQ lưu lại**, commit `ae9c68e380becd06b58081c9e39abf353bc36fc7` của repo có lần push cuối năm 2024: `LSDeleteThenInsertMessage` ghi lại `text` từ đối số mới cùng `isUnsent`; `LSDeleteMessage` có thao tác xóa bản ghi. Mẫu lịch sử cho thấy thay đổi có thể tác động dữ liệu, không chỉ giao diện. Không được coi các tên module, chỉ số bảng hoặc đối số này là ổn định cho Facebook năm 2026.
+3. **Facebook handler samples saved by TextsHQ**, commit `ae9c68e380becd06b58081c9e39abf353bc36fc7` (last pushed in 2024): `LSDeleteThenInsertMessage` rewrites `text` from the new arguments along with `isUnsent`; `LSDeleteMessage` deletes the record. Historical samples show the change can affect data, not just the UI. Module names, table indexes and arguments must not be assumed stable for Facebook in 2026.
    - https://github.com/TextsHQ/platform-meta/blob/ae9c68e380becd06b58081c9e39abf353bc36fc7/docs/handlers/LSDeleteThenInsertMessage.js
    - https://github.com/TextsHQ/platform-meta/blob/ae9c68e380becd06b58081c9e39abf353bc36fc7/docs/handlers/LSDeleteMessage.js
 
-4. **Meta về E2EE và Labyrinth**: nội dung được giải mã trên thiết bị; lịch sử mã hóa có thể được tải theo nhu cầu. Labyrinth 1.1 công bố tháng 05/2026 cải thiện sao lưu khi thiết bị vắng mặt. Các tài liệu này không công bố một API phục hồi nội dung đã thu hồi, cũng không cam kết mọi tombstone còn dữ liệu gốc.
+4. **Meta on E2EE and Labyrinth**: content is decrypted on the device; encrypted history can be fetched on demand. Labyrinth 1.1 (May 2026) improves backups when a device is absent. None of this publishes an API for recovering recalled content or promises tombstones keep the original.
    - https://engineering.fb.com/2023/12/06/security/building-end-to-end-security-for-messenger/
    - https://engineering.fb.com/2026/05/11/security/labyrinth-1-1-end-to-end-encrypted-e2ee-backups-more-reliable/
    - https://engineering.fb.com/wp-content/uploads/2026/05/Minos-Updates-2026-Encrypted-Backups-White-Paper.pdf
 
-5. **Media**, tài liệu E2EE phía trên, trang 17: ảnh/audio được mã hóa riêng; tin nhắn mang khóa và con trỏ tới blob. Vì vậy URL/flag/metadata không tương đương một tệp phục hồi được. Chỉ có khóa cũng không bảo đảm blob còn tải được. Giữ binary đã giải mã trong kho riêng vẫn là phương án chắc chắn hơn cho tệp đã nhận.
+5. **Media**, same E2EE overview, page 17: photos and audio are encrypted separately; the message carries a key and a pointer to the blob. A URL, flag or metadata is therefore not a recoverable file, and a key alone doesn't guarantee the blob is still downloadable. Keeping decrypted binaries in our own archive remains the more reliable option for received files.
 
-## Điểm yếu trong bản 0.2.0
+## Weaknesses in 0.2.0
 
-- `src/adapter.js` bắt đầu từ DOM: `ROW_SELECTOR`, `MutationObserver`, rồi mới đọc các props React liên quan hàng đó. Đọc React ở đây vẫn phụ thuộc hàng chat đã được dựng.
-- `process()` hẹn xử lý sau 120 ms. Có khả năng một hàng xuất hiện rồi bị thay/xóa trước khi được đọc. Đây là rủi ro suy ra từ mã, chưa phải một lỗi mới đã tái hiện.
-- `describeRow()` nhận diện `isUnsent`/`is_unsent`/`isUnsentMessage`, nhưng khi `removed` thì observation không mang `text` gốc và không thu thập media. Nếu model thực tế còn một payload gốc đáng tin cậy khi cờ đã bật, đường hiện tại có thể bỏ qua cơ hội lấy lại nó. Cần phân biệt payload gốc với chữ tombstone, trích dẫn và nội dung extension vừa phục hồi.
-- Việc ghép hàng sau thu hồi phải xử lý ID đổi và DOM tái sử dụng. Sự kiện dữ liệu có ID gốc có thể giảm phụ thuộc bước ghép này, nếu đường đó truy cập được.
-- `src/archive.js` đã có kho riêng, phân tách tài khoản, giới hạn, dọn dẹp và aliases. Đây là phần nên tái sử dụng cho nguồn thu nhận mới.
+- `src/adapter.js` starts from the DOM (`ROW_SELECTOR`, `MutationObserver`) and only then reads that row's React props, so it still depends on the row having been drawn.
+- `process()` runs 120 ms later, so a row may appear and be replaced or removed before it is read. A risk inferred from the code, not a reproduced bug.
+- `describeRow()` recognises `isUnsent` / `is_unsent` / `isUnsentMessage`, but once `removed` the observation carries no original `text` and no media. If the real model still holds a reliable original payload when the flag is set, the current path may miss it. The original payload must be told apart from tombstone text, quotes and text the extension has just restored.
+- Pairing rows after a recall has to handle ID changes and reused DOM. A data event carrying the original ID could reduce reliance on that pairing, if that path is reachable.
+- `src/archive.js` already has an independent store, account separation, limits, cleanup and aliases, and should be reused by any new capture source.
 
-## So sánh hướng làm
+## Options compared
 
-| Phương án | Lợi ích kỳ vọng | Giới hạn |
+| Option | Expected benefit | Limits |
 |---|---|---|
-| Chỉ đổi `isUnsent` | Nhẹ, có thể hiện lại khi model còn đủ dữ liệu | Không tái tạo chữ/binary bị xóa; không bảo đảm sau reload |
-| Sao lưu payload còn lại trong model/cache khi gặp tombstone | Có thể cứu một số tin nguồn DOM bỏ lỡ | Phụ thuộc dữ liệu thực còn tồn tại và xác minh đúng ID/tài khoản |
-| Nhận sự kiện dữ liệu sau giải mã, trước render | Có thể thu tin chưa dựng và ID gốc; giảm phụ thuộc DOM | Phải tìm đúng đường E2EE hiện hành; module/worker có thể khác giữa tài khoản |
-| Sao lưu trước thao tác ghi đè/xóa store | Có thể giữ dữ liệu ngay trước khi mất khỏi cache | Phụ thuộc schema; hook IndexedDB chung dễ bỏ sót worker và tạo overhead |
-| Đọc thẳng WebSocket/fetch | Hữu ích cho một số đường không E2EE | Với E2EE có thể chỉ thấy ciphertext; không đủ nếu thiếu bước giải mã |
+| Only flip `isUnsent` | Light; may show the message again if the model still has the data | Cannot rebuild deleted text or binaries; not guaranteed after reload |
+| Back up the payload left in the model/cache when a tombstone appears | May rescue some messages the DOM source missed | Depends on the data actually remaining and on verifying ID and account |
+| Receive data events after decryption, before rendering | Can capture undrawn messages and original IDs; less DOM dependence | Must find the current encrypted path; modules/workers may differ between accounts |
+| Back up before store overwrite/delete operations | Can keep data right before it leaves the cache | Schema-dependent; a generic IndexedDB hook easily misses workers and adds overhead |
+| Read WebSocket/fetch directly | Useful for some unencrypted paths | With E2EE it may only see ciphertext; insufficient without decryption |
 
-Các lợi ích trên là đánh giá kỹ thuật, chưa có tỷ lệ thành công đo trên Facebook thật.
+These are technical assessments, not success rates measured on real Facebook.
 
-## Kiến trúc đề xuất
+## Proposed architecture
 
-Ưu tiên một adapter dữ liệu **chỉ quan sát**, dùng payload sau khi Messenger đã giải mã và chuẩn hóa. Lưu theo khóa tài khoản + ID tin vào cùng kho bounded hiện tại, chỉ cập nhật bản ghi khi nội dung thay đổi. Các nguồn nhập liệu cùng dùng hàng đợi có giới hạn và cơ chế xác nhận commit; không tạo thêm một lịch sử hoặc cache RAM vô hạn.
+Prefer a **read-only** data adapter that uses payloads after Messenger has decrypted and normalised them. Store by account + message ID in the existing bounded archive, updating a record only when its content changes. All sources share a bounded queue with commit acknowledgement; no extra unbounded history or RAM cache.
 
-Khi nhận thu hồi, đánh dấu bản lưu theo ID gốc và hiển thị qua lớp hiện tại. Giữ adapter DOM/React làm dự phòng và nơi gắn UI. Media tiếp tục lưu binary thực khi tải được; việc preload phải dùng cùng ngân sách/giới hạn. Có thể thêm đường cứu payload còn lại trong cache, nhưng chỉ nhận nội dung được xác minh, không đoán từ vị trí, tên hoặc chữ trùng nhau.
+On a recall, mark the saved record by its original ID and show it through the existing layer. Keep the DOM/React adapter as a fallback and as the place where UI attaches. Media keeps storing real binaries when they can be downloaded, with preloading under the same budget. A path to rescue payloads left in the cache may be added, but only for verified content, never guessed from position, name or matching text.
 
-Ưu tiên sao lưu trước mutation thay vì chặn mutation của Facebook: chặn xóa/ghi đè có thể làm store và UI lệch đồng bộ, ảnh hưởng các bản tin khác trong cùng transaction và không tồn tại qua tải lại từ máy chủ. Không sửa database Facebook hoặc bỏ qua hàng loạt gói điều khiển để làm bản triển khai chính.
+Prefer backing up before a mutation over blocking Facebook's mutation: blocking deletes or overwrites can desync the store and UI, affect other messages in the same transaction, and doesn't survive reloading from the server. Don't modify Facebook's database or drop control packets wholesale as the main approach.
 
-Điểm hook cần được tìm bằng thử nghiệm riêng; chưa xác nhận được module hoặc store cụ thể hoạt động cho E2EE web hiện hành. Một wrapper trên `WebSocket`, `crypto.subtle` hoặc `IDBObjectStore.put` không tự bảo đảm quan sát được mọi đường giải mã, đặc biệt khi có worker/WASM.
+Hook points must be found by a separate experiment; no specific module or store has been confirmed to work for today's encrypted web path. A wrapper on `WebSocket`, `crypto.subtle` or `IDBObjectStore.put` does not by itself guarantee seeing every decryption path, especially with workers or WASM.
 
-## Thử nghiệm cần có để chọn phương án
+## Experiments needed before choosing
 
-Chỉ dùng profile và tài khoản thử nghiệm riêng theo `AGENTS.md`. Không dùng việc tăng bộ đếm quan sát làm tiêu chí thành công.
+Only with a separate profile and test accounts. An observation counter going up is not a success criterion.
 
-| Trường hợp | Điều cần đối chiếu |
+| Case | What to compare |
 |---|---|
-| Tin đã thấy rồi thu hồi | Payload/data store còn gì trước/sau; flip flag có đủ không |
-| Tin đến khi chưa mở đoạn chat | Có sự kiện plaintext/ID trước render không; kho có commit không |
-| Tin đến ngoài vùng render | So sánh nguồn dữ liệu với adapter DOM |
-| Thu hồi rất nhanh, hoặc nhiều tin lẻ/trùng nội dung | Không mất event trước commit; đúng ID và đúng nội dung |
-| Thiết bị offline khi gửi và thu hồi | Khi online nhận payload gốc, control message hay chỉ tombstone; không giả định trước |
-| Ảnh, album, voice chưa phát | Metadata khác binary; hash và giải mã/phát được sau thu hồi |
-| Reload và khởi động lại trình duyệt | Khôi phục từ bản lưu độc lập; cùng tài khoản/ID |
-| Kho đầy, tin được bảo vệ, chuyển tài khoản | Không vượt giới hạn, không mất bản bảo vệ, không trộn dữ liệu |
+| Message seen, then recalled | What the payload/data store holds before and after; is flipping the flag enough |
+| Message arrives while the chat isn't open | Is there a plaintext/ID event before rendering; does the archive commit |
+| Message arrives outside the rendered area | Data source vs DOM adapter |
+| Very fast recall, many single or identical messages | No events lost before commit; right ID and content |
+| Device offline while sent and recalled | Once online: original payload, control message or only a tombstone; assume nothing |
+| Photos, albums, unplayed voice | Metadata vs binary; hash and decode/play after the recall |
+| Reload and browser restart | Restored from the independent archive; same account and ID |
+| Full archive, protected messages, account switch | Limits held, protected copies kept, no mixing of data |
 
-Thí nghiệm flip flag chỉ có giá trị khi thực hiện trên bản sao model hoặc môi trường QA, đồng thời ghi nhận nội dung trước/sau; không lấy kết quả một lần của một tài khoản làm kết luận cho mọi Messenger.
+A flag-flip experiment only counts when done on a copy of the model or in a QA environment with before/after content recorded; one run on one account is not a conclusion about all of Messenger.
 
-Tiêu chí đi tiếp với adapter mới: bắt được tin trước render trên Facebook thử nghiệm thật; ID ổn định qua thu hồi; commit bền vững; media đọc lại được; không làm thay đổi luồng Messenger; đo số tin bỏ sót, độ trễ commit, RAM/CPU và dung lượng so với 0.2.0. Chưa thể hứa phục hồi tin chưa từng có bản gốc đến thiết bị, cache hay kho được phép truy cập.
+Criteria for moving to a new adapter: messages caught before rendering on a real test account; IDs stable across recalls; durable commits; media readable again; Messenger's flow unchanged; missed messages, commit latency, RAM/CPU and storage measured against 0.2.0. No promise can be made for messages whose original never reached the device, a cache or an accessible store.

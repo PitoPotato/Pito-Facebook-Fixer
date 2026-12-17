@@ -1,15 +1,28 @@
+# Dependencies
 node_modules/
+
+# Build and release output (npm run build / npm run package)
 dist/
 release/
-.research/
+
+# Test profiles, reports, screenshots and downloaded browsers
 test-results/
+
+# Downloaded research material (never packaged)
+.research/
+
+# Logs
 *.log
 
-# Local credentials and machine-specific settings.
+# Local credentials and machine-specific settings
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+
+# Editors and operating systems
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db

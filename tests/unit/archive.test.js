@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Archive, MAX_EDIT_HISTORY, pack, unpack } from "../src/archive.js";
-import { DEFAULTS, DAY } from "../src/shared.js";
+import { Archive, MAX_EDIT_HISTORY, pack, unpack } from "../../src/archive.js";
+import { DEFAULTS, DAY } from "../../src/shared.js";
 
 const create = () => new Archive(`test-${crypto.randomUUID()}`);
 const message = (id = "mid.1", extra = {}) => ({ account: "10001", thread: "20002", id, text: "Xin chào bạn", token: "pff-1", ...extra });
