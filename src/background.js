@@ -13,8 +13,26 @@ let chain = Promise.resolve(), pending = 0;
 const uploads = new Map();
 const settings = async () => normalizeSettings((await chrome.storage.local.get("settings")).settings);
 const configuration=async()=>{const stored=await chrome.storage.local.get(['settings','settingsRevision']);return {settings:normalizeSettings(stored.settings),settingsRevision:stored.settingsRevision||0};};
+// What the browser itself reports for this extension's storage. Read at most
+// once every 30 seconds; a full disk turns off new files before they are fetched.
+const LOW_SPACE_BYTES = 64 * 1024 * 1024;
+let estimateCache = null;
+async function storageEstimate(fresh = false) {
+  if (!fresh && estimateCache && Date.now() - estimateCache.at < 30000) return estimateCache.value;
+  let value = null;
+  try {
+    const { usage, quota } = await navigator.storage.estimate();
+    if (Number.isFinite(usage) && Number.isFinite(quota) && quota > 0) value = { usage, quota, low: quota - usage < LOW_SPACE_BYTES || usage / quota > 0.98 };
+  } catch {}
+  estimateCache = { at: Date.now(), value };
+  return value;
+}
+async function withDisk(stats) {
+  const disk = await storageEstimate();
+  return disk ? { ...stats, disk } : stats;
+}
 async function notifyStats() {
-  await chrome.runtime.sendMessage({ type: "archiveStats", stats: await archive.stats() }).catch(() => {});
+  await chrome.runtime.sendMessage({ type: "archiveStats", stats: await withDisk(await archive.stats()) }).catch(() => {});
 }
 async function broadcast(message) {
   const tabs = await chrome.tabs.query({ url: ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"] });
@@ -144,12 +162,12 @@ async function dispatch(message, sender) {
       let mediaSaved=0,mediaFailed=0,totalBytes=0;const consumed=[];
       for(const item of items){
         if(!item?.media?.length)continue;
-        const policy=await archive.capturePolicy(item,config);
+        const policy=await archive.capturePolicy(item,config),lowSpace=!!archive.quota||!!(await storageEstimate())?.low;
         item.assets=[];
         for(const descriptor of item.media){
           // An upload that will not be used is released now rather than at its timeout.
           const release=()=>{if(descriptor.upload&&uploads.get(descriptor.upload)?.owner===uploadOwner(sender))uploads.delete(descriptor.upload);};
-          if(descriptor.skip||!policy.allowed||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)){release();continue;}
+          if(descriptor.skip||!policy.allowed||lowSpace||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)){release();continue;}
           try{
             if(!validMediaDescriptor(descriptor,sender.origin||new URL(sender.url).origin)||descriptor.error)throw Error('errInvalidMedia');
             const limit=assetLimit(descriptor.kind,config,descriptor.subtype);
@@ -173,29 +191,28 @@ async function dispatch(message, sender) {
           }catch{release();mediaFailed++;}
         }
       }
-      const commit = async () => {
-        const restored = await archive.ingest(items, config); await notifyStats();
-        for (const id of consumed) uploads.delete(id);
-        const matched=new Set(restored.map(item=>item.token));
-        return { restored,mediaSaved,mediaFailed, unmatched:items.filter(item=>item?.removed&&!matched.has(item.token)).map(({account,thread,id,token})=>({account,thread,id,token})) };
-      };
-      try { return await commit(); }
-      catch (error) {
-        if (error.name !== "QuotaExceededError") throw error;
-        const stats = await archive.stats();
-        // Make space once, then retry. Never create an unbounded retry queue.
-        await archive.maintain({ ...config, maxBytes: Math.floor(stats.bytes * 0.75), maxMessages: Math.floor(stats.count * 0.75) });
-        return commit();
-      }
+      // A full disk is handled inside: room is made only from ordinary
+      // messages, and what still cannot be written is reported, not retried.
+      const {restored,quota}=await archive.ingestSafely(items, config);
+      await notifyStats();
+      for (const id of consumed) uploads.delete(id);
+      if(quota)storageEstimate(true).catch(()=>{});
+      const matched=new Set(restored.map(item=>item.token));
+      return { restored,mediaSaved:quota?.skippedFiles?Math.max(0,mediaSaved-quota.skippedFiles):mediaSaved,mediaFailed:mediaFailed+(quota?.skippedFiles||0),quota:quota?{skippedMessages:quota.skippedMessages,skippedFiles:quota.skippedFiles}:null,
+        unmatched:items.filter(item=>item?.removed&&!matched.has(item.token)).map(({account,thread,id,token})=>({account,thread,id,token})) };
     }
     case "status": {
       admin();
       // Reading through the queue keeps a startup migration ordered before this;
       // the cleanup itself yields between slices so captures are not held up.
       const current=await patient(configuration);
-      return { ...current, stats: await archive.maintain(current.settings,Date.now(),false,patient), sourceBuild: SOURCE_BUILD };
+      return { ...current, stats: await withDisk(await archive.maintain(current.settings,Date.now(),false,patient)), sourceBuild: SOURCE_BUILD };
     }
-    case 'capturePolicy': return archive.capturePolicy(message,await settings());
+    case 'capturePolicy': {
+      const policy=await archive.capturePolicy(message,await settings());
+      // Low on space: keep saving text, which is small, and skip new files.
+      return (await storageEstimate())?.low||archive.quota?{...policy,media:false}:policy;
+    }
     case 'purgeMedia': {
       admin();
       const result=await archive.purgeMedia(message.kind,message.days,message.includeRemoved,await settings());
@@ -217,7 +234,7 @@ async function dispatch(message, sender) {
         await broadcast({type:'archiveChanged'});
       }
       await notifyStats();
-      return { settings: config,settingsRevision,maintenanceError, stats: await archive.stats() };
+      return { settings: config,settingsRevision,maintenanceError, stats: await withDisk(await archive.stats()) };
     }
     case "list": {
       admin();
@@ -233,7 +250,7 @@ async function dispatch(message, sender) {
       await chrome.storage.local.set({ archiveEpoch: Date.now() });
       await broadcast({ type: "archiveCleared" });
       await notifyStats();
-      return { stats: await archive.stats() };
+      return { stats: await withDisk(await archive.stats()) };
     }
     case "vaultStatus": admin(); return archive.vaultStatus();
     case "vaultEnable": {
@@ -267,7 +284,7 @@ async function dispatch(message, sender) {
       admin();
       await broadcast({ type: "archiveChanged" });
       await notifyStats();
-      return { stats: await archive.stats() };
+      return { stats: await withDisk(await archive.stats()) };
     }
     default: throw new Error("errUnsupported");
   }

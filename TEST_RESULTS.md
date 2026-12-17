@@ -1,3 +1,12 @@
+# Kết quả kiểm thử 0.7.1 — giữ con trỏ nhập, lưu tin khi bộ nhớ đầy
+
+Ngày: 17/12/2026. Dữ liệu giả lập, profile Chrome riêng, HTTP bị chặn. **Chưa thử trên Facebook thật** (cần tài khoản khác nhắn tới để bật popup thật).
+
+- `npm test`: **119/119 đạt** (mới: `quota.test.js` 4 ca giả lập ổ đầy bằng lỗi `QuotaExceededError` của Chrome — tin thu hồi không bị xoá, thu hồi trong cùng lô vẫn khôi phục, ảnh bị bỏ trước chữ, lô không vừa thì không ghi dở, cảnh báo tự tắt sau 15 phút; `media.test.js` thêm ca video/ảnh lớn không đẩy tin cũ ra). `npm run build`: đạt.
+- `test:focus` (mới) **5/5**: trang giả lập popup chat cướp con trỏ bằng focus ô nhắn, focus khung cửa sổ, focus nút tiêu đề, đặt vùng chọn, `blur()`; trình soạn thảo dựng lại chữ mỗi phím. Con trỏ giữ đúng vị trí giữa câu. Giữ khi mới bấm chưa gõ và qua 5 phút nghỉ; ô bình luận, ô tìm kiếm (textarea) giữ cả vị trí con trỏ; bấm sang chat khác thì chat đó được giữ; Tab, bấm nút khác, tắt công tắc thì thả. Với bản 0.7.0 bài này thất bại ngay ca “focus khung cửa sổ”.
+- Đạt: `browser` 18, `labels` 9, `settings-browser` 4, `storage-browser`, `recall-browser`, `media-browser` 4, `bridge-browser`, `features-browser` 6.
+- Không đổi bộ theo dõi DOM của tính năng lưu tin; `perf-browser` không chạy hết trong giới hạn thời gian của môi trường này.
+
 # Kết quả kiểm thử 0.7.0 — chat chưa tải, sao lưu nhãn, hiệu năng
 
 Ngày: 17/12/2026. Dữ liệu giả lập, profile Chrome riêng, HTTP bị chặn. **Chưa thử trên Facebook thật.**

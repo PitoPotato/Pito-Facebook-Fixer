@@ -15,6 +15,8 @@
   "themeTitle":{"en":"Appearance: {theme}. Click to change.","vi":"Giao diện: {theme}. Nhấn để chuyển."},
   "themeAria":{"en":"Change appearance — currently {theme}","vi":"Đổi giao diện — hiện tại {theme}"},
   "languageSwitch":{"en":"Switch to Vietnamese","vi":"Chuyển sang tiếng Anh"},
+  "quotaFull":{"en":"The browser's storage is full, so some captures could not be saved. To make room, {files} files were dropped and {freed} of the oldest ordinary messages were removed; recalled messages are kept. Not saved: {skipped}. New photos and files are paused for now. Free up disk space, or lower the budget and clean up media.","vi":"Bộ nhớ của trình duyệt đã đầy nên một số tin chưa lưu được. Để có chỗ, đã bỏ {files} ảnh/tệp và xoá {freed} tin thường cũ nhất; tin thu hồi vẫn được giữ nguyên. Chưa lưu được: {skipped} tin. Tạm ngừng lưu ảnh và tệp mới. Hãy giải phóng ổ đĩa, hoặc giảm ngân sách và dọn bớt ảnh/tệp."},
+  "diskLow":{"en":"The browser has only about {free} MiB of storage left. Photos and files are paused; text and recalled messages are still saved.","vi":"Trình duyệt chỉ còn khoảng {free} MiB bộ nhớ. Đã tạm ngừng lưu ảnh và tệp; chữ và tin thu hồi vẫn được lưu."},
   "capacityBlocked":{"en":"New captures are paused to keep protected recalled messages ({size} MiB). Increase the budget or clean up the archive to continue.","vi":"Kho đã dừng lưu mới để giữ tin thu hồi được bảo vệ ({size} MiB). Tăng ngân sách hoặc chủ động dọn kho để tiếp tục."},
   "noFacebook":{"en":"Facebook is not open","vi":"Chưa mở Facebook"},
   "openFacebook":{"en":"Open Facebook or Messenger to get started.","vi":"Mở Facebook hoặc Messenger để bắt đầu sử dụng."},

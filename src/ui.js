@@ -60,8 +60,13 @@ function displayStats(stats){
  $('storageLimit').textContent=`/ ${(config.maxBytes/MiB).toLocaleString(locale())} MiB`;
  $('storageMeter').value=Math.min(1,stats.bytes/config.maxBytes);
  for(const [id,value] of [['messageCount',stats.count],['removedCount',stats.removed],['evictedCount',stats.evicted],['navRemovedCount',stats.removed]])if($(id))$(id).textContent=value.toLocaleString(locale());
- $('capacityNotice').hidden=!stats.capacityBlocked;
- $('capacityNotice').textContent=t('capacityBlocked',{size:((stats.removedBytes||0)/MiB).toLocaleString(locale(),{maximumFractionDigits:2})});
+ // A full browser storage matters more than the archive's own budget: it is
+ // what makes saving fail, so it is shown first.
+ const notice=$('capacityNotice'),quota=stats.quotaFull,lowDisk=stats.disk?.low;
+ notice.hidden=!stats.capacityBlocked&&!quota&&!lowDisk;
+ notice.textContent=quota?t('quotaFull',{files:(quota.totalFreedFiles||0).toLocaleString(locale()),freed:(quota.totalFreedMessages||0).toLocaleString(locale()),skipped:(quota.dropped||0).toLocaleString(locale())})
+  :lowDisk?t('diskLow',{free:(Math.max(0,stats.disk.quota-stats.disk.usage)/MiB).toLocaleString(locale(),{maximumFractionDigits:0})})
+  :t('capacityBlocked',{size:((stats.removedBytes||0)/MiB).toLocaleString(locale(),{maximumFractionDigits:2})});
 }
 function updateLimitsState(){
  const node=$('limitsState');if(!node)return;

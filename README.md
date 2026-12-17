@@ -1,6 +1,24 @@
 # PitoFacebookFixer
 
-Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.7.0.
+Extension Manifest V3 cho Chrome/Edge trên máy tính. Bản thử nghiệm 0.7.1.
+
+## Bản 0.7.1: giữ con trỏ chắc hơn, lưu tin an toàn khi bộ nhớ đầy
+
+**Giữ con trỏ nhập.** Trước đây chỉ chặn khi Facebook gọi `focus()` thẳng vào ô nhắn tin khác, và chỉ trong 30 giây kể từ lần gõ cuối. Bây giờ:
+- Chặn mọi kiểu Facebook cướp con trỏ khi bật cửa sổ chat mới: focus vào ô nhắn, vào khung cửa sổ, vào nút tiêu đề, đặt vùng chọn vào ô mới, hoặc `blur()` ô đang gõ.
+- Có hiệu lực ngay khi bấm vào ô (chưa cần gõ), không hết hạn sau 30 giây (giữ tới 10 phút không thao tác).
+- Vị trí con trỏ được nhớ theo số ký tự nên vẫn đúng chỗ khi trình soạn thảo của Facebook dựng lại chữ; trước đây có lúc con trỏ nhảy về đầu ô, nhất là đang gõ tiếng Việt có dấu.
+- Ô bình luận, ô tìm kiếm cũng được giữ khi chat bật lên. Bấm chỗ khác, Tab hoặc Esc thì thả như cũ.
+
+**Lưu tin khi bộ nhớ đầy.** Lỗi cũ: mỗi lần trình duyệt báo hết dung lượng, extension xoá 25% kho (kể cả tin thu hồi) rồi thử lại; trang Facebook thử lại nhiều lần nên kho bị xoá dần. Một video lớn cũng có thể đẩy hết tin cũ ra khỏi ngân sách 32 MiB. Bây giờ:
+- Tin thu hồi không bao giờ bị xoá để lấy chỗ. Trước tiên chỉ bỏ ảnh/tệp của tin thường cũ nhất (giữ chữ để còn khôi phục khi bị thu hồi); chỉ khi vẫn không đủ mới xoá vài tin thường cũ, vừa đủ cho chữ của lô đang lưu.
+- Lô tin được thử lần lượt: đầy đủ → chỉ chữ → chỉ đánh dấu thu hồi. Mỗi lần là một giao dịch nên không ghi dở. Không còn vòng thử lại xoá dữ liệu.
+- Khi bộ nhớ gần hết (dưới 64 MiB) hoặc vừa bị đầy, tạm ngừng tải ảnh/tệp mới; chữ và tin thu hồi vẫn lưu.
+- Cài đặt và cửa sổ nhỏ hiện cảnh báo rõ: đã bỏ bao nhiêu ảnh/tệp, xoá bao nhiêu tin, bao nhiêu tin chưa lưu được.
+- Một tin không được chiếm quá 1/5 ngân sách kho; tệp quá lớn bị bỏ, chữ vẫn lưu.
+- Thêm quyền `unlimitedStorage` (không hiện cảnh báo khi cài): Chrome không áp hạn mức riêng cho extension và không tự dọn dữ liệu của nó khi ổ gần đầy.
+
+Kiểm thử: `npm run test:focus` (mới), `tests/quota.test.js` (mới). Cập nhật: **Reload** extension, kiểm tra phiên bản **0.7.1**, tải lại tab Facebook.
 
 ## Bản 0.7.0: chat chưa tải, sao lưu nhãn và nhẹ hơn
 

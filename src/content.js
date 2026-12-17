@@ -169,7 +169,7 @@ import {tr,localeFor} from './i18n.js';
       for (const asset of item.media) {
         if (!(asset.blob instanceof Blob) || !policy) continue;
         const known = policy.assets?.find(entry => entry.kind === asset.kind && entry.position === (asset.position ?? 0));
-        if (!policy.allowed || policy.skipKinds.includes(asset.kind) || (known && known.size >= asset.blob.size)) { delete asset.blob; asset.skip = true; }
+        if (!policy.allowed || policy.media === false || policy.skipKinds.includes(asset.kind) || (known && known.size >= asset.blob.size)) { delete asset.blob; asset.skip = true; }
       }
     }
     for (const item of items) for (const asset of item.media || []) {
@@ -238,7 +238,7 @@ import {tr,localeFor} from './i18n.js';
     if(data.type==='voicePolicy'&&settings?.archive&&data.account===currentAccount()&&Number.isSafeInteger(data.requestId)){
       const row=typeof data.token==='string'&&/^pff-\d+$/.test(data.token)?document.querySelector(`[data-pff-row="${data.token}"]`):null;
       if(row?.getAttribute('data-pff-key')!==JSON.stringify([data.account,data.thread,data.id]))return;
-      rpc({type:'capturePolicy',account:data.account,thread:data.thread,id:data.id}).then(result=>post('voicePolicyResult',{requestId:data.requestId,allowed:result.allowed&&!result.skipKinds.includes('voice')})).catch(()=>post('voicePolicyResult',{requestId:data.requestId,allowed:false}));
+      rpc({type:'capturePolicy',account:data.account,thread:data.thread,id:data.id}).then(result=>post('voicePolicyResult',{requestId:data.requestId,allowed:result.allowed&&result.media!==false&&!result.skipKinds.includes('voice')})).catch(()=>post('voicePolicyResult',{requestId:data.requestId,allowed:false}));
     }
     if (data.type === "status") {
       status.connected = true; status.configured = data.configured === true;

@@ -4,6 +4,11 @@ import {createVaultRecord,unwrapVaultRecord,importPublicKey,importPrivateKey,sea
 
 export const MAX_EDIT_HISTORY = 5;
 const SEARCH_SCAN_PLAIN = 4000, SEARCH_SCAN_SEALED = 400, MAINTENANCE_SLICE = 256, MAINTENANCE_INTERVAL = 30 * 60000;
+// Chrome reports a full disk or origin quota as QuotaExceededError; some
+// builds wrap it in an UnknownError whose message names the quota.
+export const isQuotaError = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
+const MESSAGE_SHARE = 0.2;
+const QUOTA_FREE_MIN = 8 * 1024 * 1024, QUOTA_NOTICE_MS = 15 * 60000;
 const LIST_STATES = new Set(['removed','vanished','normal','all']);
 const request = req => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
@@ -370,6 +375,16 @@ export class Archive {
           if(assets[i].kind==='video')videoBytes+=assetSize(assets[i]);else combined+=assetSize(assets[i]);
           if(i>=MAX_ASSETS||combined>MAX_MESSAGE_MEDIA_BYTES||videoBytes>MAX_VIDEO_BYTES){assets.splice(i);break;}
         }
+        // One message never takes more than a fifth of the archive budget. A
+        // large video would otherwise push out every older capture, and with
+        // them every chance of restoring those messages when they are recalled.
+        // Files already saved stay; only new, too-large ones are left out.
+        const share=Math.floor((settings.maxBytes||Infinity)*MESSAGE_SHARE);
+        for(let total=assets.reduce((sum,a)=>sum+assetSize(a),0),i=assets.length-1;i>=0&&total>share;i--){
+          if(!assets[i].plain)continue;
+          total-=assetSize(assets[i]);assets.splice(i,1);assetsChanged=assets.some(a=>a.plain);stats.rejected++;
+        }
+        if(!old&&!item.hasText&&!assets.length)continue;
         // A record written earlier in this same batch is compared with that write.
         const batchDigest=old&&batchDigests.get(JSON.stringify([old.account,old.thread,old.id]));
         const previousDigest=!old?null:batchDigest||(sealedRow(old)?item.previousDigest:storedTextDigest(old));
@@ -525,10 +540,121 @@ export class Archive {
       let after = null;
       do { const cursor = after; ({ next: after } = await schedule(() => this.maintainSlice(settings, now, cursor))); } while (after);
     }
-    return schedule(() => this.finishMaintenance(settings, now, scanned, updateRetention));
+    const stats = await schedule(() => this.finishMaintenance(settings, now, scanned, updateRetention));
+    return this.quota ? { ...stats, quotaFull: { ...this.quota } } : stats;
   }
   async stats() {
-    const db = await this.open(); return (await request(db.transaction("meta").objectStore("meta").get("stats"))) || emptyStats();
+    const db = await this.open(), stored = (await request(db.transaction("meta").objectStore("meta").get("stats"))) || emptyStats();
+    // The browser refused a write because its storage is full. Kept in memory:
+    // writing the warning itself could fail for the same reason.
+    return this.quota ? { ...stored, quotaFull: { ...this.quota } } : stored;
+  }
+  // Writes a batch even when the browser's storage is full. Each step gives up
+  // less: make room from ordinary messages, then save the batch without new
+  // files, then save only recalls of messages already saved. Recalled messages
+  // are never deleted to make room: they can no longer be fetched from Facebook.
+  // A batch that still cannot be written is reported, never retried in a loop.
+  async ingestSafely(items, settings, now = Date.now()) {
+    let firstError;
+    try {
+      const restored = await this.ingest(items, settings, now);
+      // The warning stays up for a while so the person can see it happened.
+      if (this.quota && items.some(item => item && !item.removed) && now - this.quota.at > QUOTA_NOTICE_MS) this.quota = null;
+      return { restored, quota: null };
+    } catch (error) { if (!isQuotaError(error)) throw error; firstError = error; }
+    const quota = { at: now, freedBytes: 0, freedMessages: 0, freedFiles: 0, skippedFiles: 0, skippedMessages: 0, ...(this.quota ? { since: this.quota.since } : {}) };
+    quota.since = quota.since || now;
+    const needed = items.reduce((sum, item) => sum + (item?.text?.length || 0) * 3 + (item?.assets || []).reduce((size, asset) => size + (asset?.data?.byteLength || 0), 0), 0);
+    const keep = new Set(items.filter(Boolean).flatMap(item => [`${item.account}|${item.id}`, ...(item.tombstoneId ? [`${item.account}|${item.tombstoneId}`] : [])]));
+    const fileCount = items.reduce((sum, item) => sum + (item?.removed ? 0 : (item?.assets || []).length), 0);
+    const textOnly = items.filter(Boolean).map(item => item.removed ? item : { ...item, assets: [] }).filter(item => item.removed || (typeof item.text === "string" && item.text.trim()));
+    const recallsOnly = items.filter(item => item?.removed);
+    const free = async (files, messages) => {
+      try {
+        const freed = await this.freeSpace(files, now, keep, messages);
+        for (const key of ["freedBytes", "freedMessages", "freedFiles"]) quota[key] += freed[key];
+      } catch {}
+    };
+    // Each attempt is one transaction, so a failed one leaves nothing behind.
+    const attempt = async batch => {
+      if (!batch.length) return null;
+      try { return await this.ingest(batch, settings, now); }
+      catch (error) { if (!isQuotaError(error)) throw error; return null; }
+    };
+    let restored = null, saved = null;
+    // First drop old files only. Text is small and is what restores a recall.
+    await free(Math.max(QUOTA_FREE_MIN, needed * 2), 0);
+    for (const batch of [items, textOnly, recallsOnly]) if ((restored = await attempt(batch))) { saved = batch; break; }
+    // Still full: remove a few of the oldest ordinary messages, just enough for this text.
+    if (!restored && textOnly.length) {
+      await free(0, Math.max(256 * 1024, needed * 2));
+      for (const batch of [textOnly, recallsOnly]) if ((restored = await attempt(batch))) { saved = batch; break; }
+    }
+    if (saved !== items) {
+      quota.skippedFiles = fileCount;
+      quota.skippedMessages = items.filter(Boolean).length - (saved ? saved.length : 0);
+    }
+    restored = restored || [];
+    // Totals since storage first ran out, for the warning shown to the person.
+    quota.dropped = (this.quota?.dropped || 0) + quota.skippedMessages;
+    quota.totalFreedMessages = (this.quota?.totalFreedMessages || 0) + quota.freedMessages;
+    quota.totalFreedFiles = (this.quota?.totalFreedFiles || 0) + quota.freedFiles;
+    this.quota = quota;
+    return { restored, quota: { ...quota, error: firstError.name } };
+  }
+  // Makes room from the oldest ordinary messages, never from recalled ones and
+  // never from a message in the batch being written. First their files are
+  // dropped (most of the bytes; the text stays so a later recall can still be
+  // restored), then, if that was not enough, whole messages. Small
+  // transactions: one large rewrite could itself fail when storage is full.
+  async freeSpace(target, now = Date.now(), keep = new Set(), messageTarget = 0) {
+    const result = { freedBytes: 0, freedMessages: 0, freedFiles: 0 };
+    const db = await this.open();
+    for (const mode of ["files", "messages"]) {
+      if (mode === "messages") { if (!messageTarget) break; target = messageTarget; }
+      let after = null;
+      for (let round = 0; round < 64 && result.freedBytes < target; round++) {
+        const tx = db.transaction(["messages", "meta"], "readwrite"), done = finished(tx), store = tx.objectStore("messages"), meta = tx.objectStore("meta");
+        let scanned = 0, last = null;
+        try {
+          const stats = await loadStats(meta, store);
+          await new Promise((resolve, reject) => {
+            const req = store.index("capturedOrder").openCursor(after ? IDBKeyRange.lowerBound(after, true) : undefined);
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const c = req.result;
+              if (!c || result.freedBytes >= target || scanned >= 64) return resolve();
+              scanned++; last = c.key;
+              const row = c.value;
+              if (!row.removedAt && !keep.has(`${row.account}|${row.id}`)) {
+                if (mode === "files" && row.assets?.length) {
+                  const previous = row.bytes || 0;
+                  row.purgedKinds = [...new Set([...(row.purgedKinds || []), ...row.assets.map(asset => asset.kind)])];
+                  result.freedFiles += row.assets.length; stats.mediaPurged += row.assets.length;
+                  delete row.assets; row.bytes = recordBytes(row);
+                  stats.bytes += row.bytes - previous; result.freedBytes += previous - row.bytes;
+                  c.update(row);
+                } else if (mode === "messages") {
+                  c.delete(); result.freedBytes += row.bytes || 0; result.freedMessages++;
+                  stats.count--; stats.bytes -= row.bytes || 0; stats.evicted++;
+                }
+              }
+              c.continue();
+            };
+          });
+          stats.bytes = Math.max(0, stats.bytes); stats.count = Math.max(0, stats.count); stats.lastCleanup = now;
+          meta.put(stats, "stats"); await done;
+        } catch (error) {
+          try { tx.abort(); } catch {} await done.catch(() => {});
+          // Rewriting without the files needs a little space too; deleting does not.
+          if (mode === "files" && isQuotaError(error)) break;
+          throw error;
+        }
+        if (!last || scanned < 64) break;
+        after = last;
+      }
+    }
+    return result;
   }
   async rawBatch(after = null, limit = 16) {
     const db = await this.open(), store = db.transaction("messages").objectStore("messages");
