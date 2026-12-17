@@ -44,9 +44,9 @@ test('image and voice binaries survive removal, aliases and reopening without re
 });
 test('media bytes participate in eviction and TTL; unsupported/oversize assets are not archived',async()=>{
   const db=create(),data=new Uint8Array(1500);data.set(png.subarray(0,8));
-  const config={...DEFAULTS,maxBytes:3000};
-  await db.ingest(Array.from({length:5},(_,i)=>message(`mid.image.${i}`,[{kind:'image',data,mime:'image/png'}])),config);
-  const stats=await db.stats();assert.ok(stats.bytes<=3000);assert.ok(stats.evicted>=4);
+  const config={...DEFAULTS,maxBytes:9000};
+  await db.ingest(Array.from({length:10},(_,i)=>message(`mid.image.${i}`,[{kind:'image',data,mime:'image/png'}])),config);
+  const stats=await db.stats();assert.ok(stats.bytes<=9000);assert.ok(stats.evicted>=5);
   assert.deepEqual(await db.ingest([removed('mid.image.0')],config),[]);
   const bad=new Uint8Array(MAX_ASSET_BYTES+1);bad.set(png);
   await db.ingest([message('mid.bad',[{kind:'image',mime:'image/png',data:bad}])],config);
@@ -142,4 +142,21 @@ test('incremental album observations merge by position without duplicate bytes o
   await db.ingest([message('mid.album',[b])],DEFAULTS);assert.equal((await db.stats()).bytes,bytes);
   const [record]=await db.ingest([removed('mid.album')],DEFAULTS);assert.equal(record.assets.length,2);
   assert.notEqual(record.assets[0].digest,record.assets[1].digest);
+});
+
+test('one oversized message cannot push the whole archive out; its text is still kept',async()=>{
+  const db=create(),now=Date.now(),config={...DEFAULTS,maxBytes:2*1024*1024};
+  await db.ingest(Array.from({length:20},(_,i)=>({account:'10001',thread:'20002',id:`mid.small.${i}`,text:`tin ${i}`,token:'pff-1'})),config,now);
+  await db.ingest([{account:'10001',thread:'20002',id:'mid.small.0',removed:true,token:'pff-1'}],config,now+1);
+  const big=new Uint8Array(600*1024);big.set(png.subarray(0,8));
+  await db.ingest([{...message('mid.big',[{kind:'image',data:big,mime:'image/png'}]),text:'ảnh lớn'}],config,now+2);
+  const stats=await db.stats();
+  assert.equal(stats.count,21,'nothing older was evicted for the large file');
+  assert.equal(stats.removed,1);
+  const kept=(await db.list({state:'all'})).rows.find(row=>row.id==='mid.big');
+  assert.ok(kept,'the caption is saved');assert.equal(kept.assets.length,0,'the oversized file is left out');
+  // A file within a fifth of the budget is still saved.
+  const fits=new Uint8Array(200*1024);fits.set(png.subarray(0,8));
+  await db.ingest([message('mid.fits',[{kind:'image',data:fits,mime:'image/png'}])],config,now+3);
+  assert.equal((await db.list({state:'all'})).rows.find(row=>row.id==='mid.fits').assets.length,1);
 });
