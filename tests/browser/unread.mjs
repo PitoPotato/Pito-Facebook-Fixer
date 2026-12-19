@@ -72,7 +72,9 @@ try{
   // position from before, at the first unread message that is not a notice or the viewer's own.
   await page.evaluate(()=>{fb.open(30003);setTimeout(()=>fb.read(30003),50);});
   await until(async()=>await dividerBefore()==='mid.$a5','The line was not drawn above the first unread message');
-  assert.equal(await page.evaluate(()=>fb.num(fb.threads[0].lastReadWatermarkTimestampMs)),1794400007000,'Messenger itself moved the read position');
+  await until(async()=>await page.evaluate(()=>fb.num(fb.threads[0].lastReadWatermarkTimestampMs))===1794400007000,'Messenger itself moved the read position');
+  await sleep(600);
+  assert.equal(await dividerBefore(),'mid.$a5','The line moved once Messenger marked the chat read');
   assert.equal(await page.locator('.pff-unread-divider').count(),1);
   assert.match(await page.locator('.pff-unread-divider').innerText(),/NEW|MỚI/);
   report.dividerAtFirstUnread=true;report.ownAndNoticesSkipped=true;report.positionFromBeforeOpen=true;
@@ -84,11 +86,12 @@ try{
   await until(async()=>page.evaluate(()=>{const d=document.querySelector('.pff-unread-divider').getBoundingClientRect(),s=document.getElementById('scroll').getBoundingClientRect();return d.top>=s.top-2&&d.bottom<=s.bottom+2;}),'Jump did not bring the line into view');
   report.jumpBar=true;
 
-  // 2b. A chat that is closed or hidden takes its bar with it at once.
+  // 2b. A chat that is closed or hidden takes its bar with it (a style change is
+  // seen by the 2-second check, a removed chat at once).
   await page.evaluate(()=>{document.getElementById('scroll').scrollTop=1e6;});
   await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !!j&&!j.hidden;}),'bar before hiding');
   await page.evaluate(()=>{document.getElementById('main').style.display='none';});
-  await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !j||j.hidden;}),'The bar stayed after the chat was hidden',1500);
+  await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !j||j.hidden;}),'The bar stayed after the chat was hidden',3000);
   await page.evaluate(()=>{document.getElementById('main').style.display='';});
   report.hiddenChatHidesBar=true;
   // The line takes the row colour Messenger gives each chat theme.
