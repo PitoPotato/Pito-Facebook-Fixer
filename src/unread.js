@@ -15,14 +15,25 @@ import { accountId } from "./shared.js";
 // Everything here only reads Messenger's data; the divider is our own node.
 const POLL_MS = 1500, FAST_POLL_MS = 300, FAST_POLLS = 20, RECENT_MOVE_MS = 4000, GONE_MS = 2500, MAX_UNREAD_SCAN = 2000;
 const ROW_ID = "[data-message-id]";
+// Messenger paints each message row with --mwp-message-row-background over the
+// chat's theme layer (white on the default theme, clear on picture themes);
+// the line uses the same so it never shows the layer or covers the picture.
 const STYLE = `
-.pff-unread-divider{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;background:var(--messenger-card-background,var(--surface-background,#fff));pointer-events:none;font:600 12px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.pff-unread-divider{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;background:var(--mwp-message-row-background,transparent);pointer-events:none;font:600 12px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .pff-unread-divider::before,.pff-unread-divider::after{content:"";flex:1;height:1px;background:#f23f43}
 .pff-unread-divider span{color:#f23f43;white-space:nowrap}
 .pff-unread-divider b{background:#f23f43;color:#fff;border-radius:4px;padding:0 5px;font-size:10px;line-height:16px;letter-spacing:.3px}
 .pff-unread-jump{position:fixed;z-index:3;display:flex;align-items:center;gap:8px;padding:5px 12px;border:0;border-radius:0 0 8px 8px;background:#5865f2;color:#fff;cursor:pointer;font:600 12px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .pff-unread-jump[hidden]{display:none}
 `;
+
+// A closed or minimised chat can stay in the page, hidden or moved away.
+function visible(element) {
+  if (!element?.isConnected) return false;
+  if (element.checkVisibility && !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  const box = element.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+}
 
 export function installUnreadDivider(config, count = () => {}) {
   const required = name => { try { return window.require(name); } catch { return null; } };
@@ -202,8 +213,8 @@ export function installUnreadDivider(config, count = () => {}) {
     placeJump(session, row);
   }
   function placeJump(session, row) {
-    const box = scroller(session.list);
-    if (!box) { session.jump?.remove(); session.jump = null; return; }
+    const box = visible(session.list) ? scroller(session.list) : null;
+    if (!box || !visible(box)) { session.jump?.remove(); session.jump = null; return; }
     const area = box.getBoundingClientRect();
     const above = row ? session.divider && session.divider.getBoundingClientRect().bottom < area.top + 4 : session.partial || session.count > 0;
     if (!above || area.width < 120) { if (session.jump) session.jump.hidden = true; return; }
@@ -233,7 +244,7 @@ export function installUnreadDivider(config, count = () => {}) {
     if (!enabled()) { for (const session of sessions.values()) remove(session); sessions.clear(); return; }
     const now = Date.now(), seen = new Set();
     for (const list of document.querySelectorAll('[role="log"]')) {
-      if (!list.querySelector(ROW_ID)) continue;
+      if (!list.querySelector(ROW_ID) || !visible(list)) continue;
       const thread = listThread(list);
       if (!thread || seen.has(thread)) continue;
       seen.add(thread);
@@ -251,6 +262,9 @@ export function installUnreadDivider(config, count = () => {}) {
     }
     for (const [thread, session] of sessions) {
       if (seen.has(thread)) continue;
+      // Out of sight now: the bar goes at once, the session after a grace period
+      // (Messenger sometimes rebuilds a chat's list).
+      if (session.jump) session.jump.hidden = true;
       // A list now showing another chat, or a chat gone for a while, ends its session.
       const reused = [...sessions].some(([other, item]) => other !== thread && seen.has(other) && item.list === session.list) ||
         // The full-page chat switched to another one (its list may be a new element).

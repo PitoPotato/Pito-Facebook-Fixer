@@ -84,6 +84,17 @@ try{
   await until(async()=>page.evaluate(()=>{const d=document.querySelector('.pff-unread-divider').getBoundingClientRect(),s=document.getElementById('scroll').getBoundingClientRect();return d.top>=s.top-2&&d.bottom<=s.bottom+2;}),'Jump did not bring the line into view');
   report.jumpBar=true;
 
+  // 2b. A chat that is closed or hidden takes its bar with it at once.
+  await page.evaluate(()=>{document.getElementById('scroll').scrollTop=1e6;});
+  await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !!j&&!j.hidden;}),'bar before hiding');
+  await page.evaluate(()=>{document.getElementById('main').style.display='none';});
+  await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !j||j.hidden;}),'The bar stayed after the chat was hidden',1500);
+  await page.evaluate(()=>{document.getElementById('main').style.display='';});
+  report.hiddenChatHidesBar=true;
+  // The line takes the row colour Messenger gives each chat theme.
+  assert.equal(await page.evaluate(()=>{document.documentElement.style.setProperty('--mwp-message-row-background','rgb(1, 2, 3)');return getComputedStyle(document.querySelector('.pff-unread-divider')).backgroundColor;}),'rgb(1, 2, 3)');
+  report.themeBackground=true;
+
   // 3. A message that arrives while the chat is open is not unread, and a re-render keeps the line.
   await page.evaluate(()=>{fb.message(30003,'mid.$a8',1794400008000,20002);fb.render('mid.$a8');fb.read(30003);
     const row=document.querySelector('.pff-unread-divider').parentElement;row.replaceChildren(...[...row.children].filter(c=>!c.classList.contains('pff-unread-divider')));});
