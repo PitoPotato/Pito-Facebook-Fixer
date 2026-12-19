@@ -651,6 +651,22 @@
     "en": "Labels & folders",
     "vi": "Nhãn & thư mục"
   },
+  "unreadDividerSwitch": {
+    "en": "Mark where unread messages start",
+    "vi": "Đánh dấu chỗ bắt đầu tin chưa đọc"
+  },
+  "unreadDividerHelp": {
+    "en": "When you open a chat, a red line shows where the messages you haven't read begin. Uses Messenger's own read position, so chats read on your phone count as read. Experimental.",
+    "vi": "Khi mở một đoạn chat, một dải đỏ hiện ở chỗ bắt đầu những tin bạn chưa đọc. Dùng vị trí đã đọc của chính Messenger, nên đoạn chat đã đọc trên điện thoại cũng được tính là đã đọc. Đang thử nghiệm."
+  },
+  "popupUnread": {
+    "en": "Unread line",
+    "vi": "Dải tin chưa đọc"
+  },
+  "popupUnreadHelp": {
+    "en": "Red line at the first unread message",
+    "vi": "Dải đỏ ở tin chưa đọc đầu tiên"
+  },
   "chatLabelsSwitch": {
     "en": "Label, filter and group chats",
     "vi": "Gắn nhãn, lọc và gom đoạn chat"

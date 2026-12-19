@@ -2,6 +2,7 @@ import { CHANNEL, DEFAULTS, MAX_BATCH, accountId } from "./shared.js";
 import { installFocusGuard, installReloadGuard } from "./guards.js";
 import { installMessageAdapter } from "./adapter.js";
 import { installBridgeAdapter } from "./bridge.js";
+import { installUnreadDivider } from "./unread.js";
 import {installVoiceCapture,releaseVoicePayloads} from './media-dom.js';
 import {readBlobMedia,assetLimit,MAX_MESSAGE_MEDIA_BYTES} from './media.js';
 
@@ -18,7 +19,7 @@ const retryKey = item => `${item.account}|${item.id}`;
   const counters = { messagesObserved: 0, tombstonesObserved: 0, unidentifiedRows: 0,
     storyBlocked: 0, focusBlocked: 0, reloadSignalsBlocked: 0, navigationsBlocked: 0, queueDropped: 0,
     missingAccount: 0, missingMessageId: 0, missingThread: 0, missingText: 0, adapterErrors: 0, voiceAutoLoaded:0,voiceAutoFailed:0,
-    bridgeActive: 0, bridgeMessages: 0, bridgeRescued: 0, bridgeRecalls: 0, bridgeErrors: 0, storeActive: 0, storeUnreadable: 0 };
+    bridgeActive: 0, bridgeMessages: 0, bridgeRescued: 0, bridgeRecalls: 0, bridgeErrors: 0, storeActive: 0, storeUnreadable: 0, unreadSessions: 0, unreadErrors: 0 };
   let statusTimer;
   let sentItems=[],policySerial=0,retryGroups=[],retryGeneration=0;const policyRequests=new Map();
   const send = (type, data) => window.postMessage({ channel: CHANNEL, direction: "page", type, ...data }, location.origin);
@@ -159,6 +160,9 @@ const retryKey = item => `${item.account}|${item.id}`;
     if (++identityRetries < 10) setTimeout(retryIdentity, 1000);
   };
   document.addEventListener("DOMContentLoaded", retryIdentity, { once: true });
+  // Reads read positions from the start, so a chat opened before the settings
+  // arrive still has the position from before it was opened.
+  installUnreadDivider(() => config, count);
   installFocusGuard(() => config, count);
   installReloadGuard(() => config, count);
   installVoiceCapture(()=>config,row=>adapter.mediaChanged(row),item=>new Promise(resolve=>{

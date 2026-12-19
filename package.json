@@ -21,10 +21,11 @@
     "test:settings": "node tests/browser/settings.mjs",
     "test:storage": "node tests/browser/storage.mjs",
     "test:stress": "node tests/browser/stress.mjs",
+    "test:unread": "node tests/browser/unread.mjs",
     "test:viewer": "node tests/browser/viewer.mjs",
     "perf:capture": "node tests/perf/capture.mjs",
     "perf:labels": "node tests/perf/labels.mjs",
-    "check": "npm run test && npm run build && npm run test:browser && npm run test:focus && npm run test:labels",
+    "check": "npm run test && npm run build && npm run test:browser && npm run test:focus && npm run test:labels && npm run test:unread",
     "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {
