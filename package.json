@@ -17,6 +17,7 @@
     "test:labels": "node tests/browser/labels.mjs",
     "test:media": "node tests/browser/media.mjs",
     "test:popup": "node tests/browser/popup-action.mjs",
+    "test:popup-guard": "node tests/browser/popup.mjs",
     "test:recall": "node tests/browser/recall.mjs",
     "test:settings": "node tests/browser/settings.mjs",
     "test:storage": "node tests/browser/storage.mjs",
@@ -25,7 +26,7 @@
     "test:viewer": "node tests/browser/viewer.mjs",
     "perf:capture": "node tests/perf/capture.mjs",
     "perf:labels": "node tests/perf/labels.mjs",
-    "check": "npm run test && npm run build && npm run test:browser && npm run test:focus && npm run test:labels && npm run test:unread",
+    "check": "npm run test && npm run build && npm run test:browser && npm run test:focus && npm run test:popup-guard && npm run test:labels && npm run test:unread",
     "verify": "node scripts/verify.mjs"
   },
   "devDependencies": {
