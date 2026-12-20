@@ -4,6 +4,15 @@ All notable changes to PitoFacebookFixer. Test evidence for each release is in [
 
 To update: replace the files in the folder the extension is loaded from (`dist` after `npm run build`), press **Reload** on the extension card in `chrome://extensions` or `edge://extensions`, check the version number, then reload every Facebook and Messenger tab. Old scripts keep running in tabs that were not reloaded. Do not remove the extension if you want to keep the archive and settings.
 
+## Unreleased: chat popups that open by themselves stay unread
+
+**Problem.** While you browse or leave facebook.com idle, a new message makes Facebook open its chat popup by itself. The caret jumped into that popup and the message was marked as seen although you had not read it. Messenger sends a read receipt for a popup only while it is the "focused" chat tab and you are active on the page; such a popup could become the focused tab without you touching it (it inherits the focus of a tab it pushes aside, or a focus event lands in it), and a focused tab also pulls the caret into its message box.
+
+**Now** (part of the typing-focus switch):
+- A popup you did not open or click gets neither the caret nor the "focused" state, so Messenger sends no read receipt for it. The message stays unread until you click the popup.
+- Only your own click or key can focus a popup: clicking inside it, opening a chat from the chat list or a Message button (its popup may load for a few seconds), or Tab. Typing elsewhere, or Enter that sends a message, does not count.
+- Messenger's chat state is guarded at its reducer (`MWChatStateV2.react`), so every route that marks a tab focused is covered, and focus events in an unchosen popup are kept from Messenger.
+
 ## 0.7.1: firmer typing focus, safe archive when storage is full
 
 **Typing focus.** Previously only a direct `focus()` on another chat composer was blocked, and only for 30 seconds after the last keystroke. Now:

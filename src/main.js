@@ -1,5 +1,5 @@
 import { CHANNEL, DEFAULTS, MAX_BATCH, accountId } from "./shared.js";
-import { installFocusGuard, installReloadGuard } from "./guards.js";
+import { installFocusGuard, installPopupGuard, installReloadGuard } from "./guards.js";
 import { installMessageAdapter } from "./adapter.js";
 import { installBridgeAdapter } from "./bridge.js";
 import { installUnreadDivider } from "./unread.js";
@@ -164,6 +164,7 @@ const retryKey = item => `${item.account}|${item.id}`;
   // arrive still has the position from before it was opened.
   installUnreadDivider(() => config, count);
   installFocusGuard(() => config, count);
+  installPopupGuard(() => config, count);
   installReloadGuard(() => config, count);
   installVoiceCapture(()=>config,row=>adapter.mediaChanged(row),item=>new Promise(resolve=>{
     const requestId=++policySerial;policyRequests.set(requestId,resolve);send('voicePolicy',{account:item.account,thread:item.thread,id:item.id,token:item.token,requestId});

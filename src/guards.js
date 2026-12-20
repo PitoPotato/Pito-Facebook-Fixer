@@ -183,3 +183,110 @@ export function installReloadGuard(config, count) {
     }
   });
 }
+
+// Facebook opens a chat popup by itself when a message arrives. Messenger
+// sends a read receipt for a popup only while it is the "focused" chat tab and
+// the person is active on the page, and a focused tab also pulls the caret
+// into its message box. A popup can become the focused tab without anyone
+// touching it (it inherits focus from a tab it pushes aside, or a focusin lands
+// in it), and the message then shows as seen although nobody read it.
+// Only a click or key from the person may make a popup the focused tab, and
+// focus stays out of a popup they did not open or click.
+const CHAT_TAB = '[role="none"][tabindex="-1"]';
+export function chatTabOf(element) {
+  if (!(element instanceof Element) || /\/messages(?:\/|$)|\/t\//.test(location.pathname)) return null;
+  for (let node = element.closest(CHAT_TAB); node; node = node.parentElement?.closest(CHAT_TAB) || null) {
+    if (node.closest('[data-pff-host]')) return null;
+    if (node.querySelector('[role="log"],[contenteditable="true"][role="textbox"]')) return node;
+  }
+  return null;
+}
+
+// What opens a chat: a row of a chat list, a link to a conversation, or a
+// "Message" button. Its popup may take a few seconds to load.
+const OPENER = '[role="row"],[role="gridcell"],a[href*="/messages/"],a[href*="/t/"],[aria-label*="nhắn tin" i],[aria-label*="message" i]';
+export function installPopupGuard(config, count, { modules = () => window.require?.("__debug")?.modulesMap } = {}) {
+  const focus = HTMLElement.prototype.focus, blur = HTMLElement.prototype.blur;
+  // `chosen` is the popup the person is in. `intent` is their last click or
+  // key. Focus follows a click at once, so a click counts only for a moment
+  // (and one inside a popup only for that popup); a click on something that
+  // opens a chat counts until its popup can have loaded.
+  let chosen = null, intent = { until: 0, tab: null };
+  const enabled = () => config().focusGuard;
+  const remember = target => {
+    const tab = chatTabOf(target);
+    const opener = !tab && target instanceof Element && target.closest(OPENER);
+    intent = { until: Date.now() + (opener ? 8000 : 800), tab };
+    return tab;
+  };
+  const asked = () => Date.now() < intent.until;
+  const allowed = tab => {
+    if (!tab || tab === chosen) return true;
+    if (asked() && (intent.tab === null || intent.tab === tab)) { chosen = tab; return true; }
+    return false;
+  };
+  document.addEventListener("pointerdown", event => { if (event.isTrusted) chosen = remember(event.target); }, true);
+  document.addEventListener("keydown", event => {
+    if (!event.isTrusted) return;
+    // Tab, or Enter/Space anywhere but a message box, may open or move to a
+    // chat. Typing, and Enter that sends a message, do not.
+    if (event.key === "Tab" || (["Enter", " "].includes(event.key) && !isComposer(event.target) && !(event.key === " " && editableOf(event.target)))) remember(event.target);
+  }, true);
+
+  // The caret: no focus into a popup the person did not ask for.
+  HTMLElement.prototype.focus = function (...args) {
+    if (enabled() && this instanceof Element && !allowed(chatTabOf(this))) { count("focusBlocked"); return; }
+    return Reflect.apply(focus, this, args);
+  };
+  document.addEventListener("focusin", event => {
+    if (!enabled()) return;
+    const tab = chatTabOf(event.target);
+    if (allowed(tab)) return;
+    // Focus got in by another route (the editor setting a selection). Messenger
+    // must not see it, and the caret goes back where it was.
+    event.stopImmediatePropagation();
+    count("focusBlocked");
+    const back = event.relatedTarget;
+    queueMicrotask(() => {
+      const s = document.getSelection();
+      if (s?.rangeCount && tab.contains(s.anchorNode)) s.removeAllRanges();
+      if (!tab.contains(document.activeElement)) return;
+      if (back instanceof HTMLElement && back.isConnected && !tab.contains(back)) Reflect.apply(focus, back, [{ preventScroll: true }]);
+      if (tab.contains(document.activeElement)) Reflect.apply(blur, document.activeElement, []);
+    });
+  }, true);
+
+  // The read receipt: Messenger's chat state decides which tab is focused.
+  // Its reducer is read from the module on every dispatch, so wrapping the
+  // export covers every route that focuses a tab.
+  const guard = reducer => {
+    if (typeof reducer !== "function" || reducer.__pffPopup) return reducer;
+    const wrapped = function (state, actions) {
+      const next = reducer.apply(this, arguments);
+      try {
+        const to = next?.focusedTabId;
+        if (!enabled() || to == null || to === state?.focusedTabId || asked()) return next;
+        count("focusBlocked");
+        const keep = state?.focusedTabId != null && next.tabs?.has?.(state.focusedTabId) ? state.focusedTabId : undefined;
+        return { ...next, focusedTabId: keep };
+      } catch { return next; }
+    };
+    wrapped.__pffPopup = true;
+    return wrapped;
+  };
+  const NAME = "MWChatStateV2.react";
+  const hook = () => {
+    let exports;
+    try { exports = modules()?.[NAME]?.exports; } catch { return false; }
+    if (!exports || typeof exports.reducer !== "function") return false;
+    try {
+      let value = guard(exports.reducer);
+      Object.defineProperty(exports, "reducer", { configurable: true, enumerable: true, get: () => value, set: next => { value = guard(next); } });
+    } catch { try { exports.reducer = guard(exports.reducer); } catch {} }
+    return true;
+  };
+  // The chat state module loads with the page's chat dock, sometimes late.
+  // Messenger's own site has no chat popups.
+  if (/(^|\.)messenger\.com$/.test(location.hostname) || hook()) return;
+  const started = Date.now(), timer = setInterval(() => { if (hook() || Date.now() - started > 30 * 60000) clearInterval(timer); }, 1000);
+}
