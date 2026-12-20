@@ -3,7 +3,7 @@ import { validObservation } from "./archive.js";
 import { nativeMessageId, tombstoneBubble } from "./adapter.js";
 import {archivedMedia,sweepArchivedMedia,localizeArchivedMedia,clearArchivedMedia} from './media-render.js';
 import {UPLOAD_CHUNK_BYTES,encodeBase64} from './media.js';
-import {tr,localeFor} from './i18n.js';
+import {tr,localeFor,registerLanguage} from './i18n.js';
 
 (() => {
   let settings = null, settingsRevision=-1, queue = [], busy = false, stopped = false, generation = 0, pageAccount = null;
@@ -20,10 +20,14 @@ import {tr,localeFor} from './i18n.js';
     }
     return result;
   }
-  function configure(rescan = false) { if (settings) post("configure", { settings, settingsRevision,rescan }); }
+  // The page script has no catalog of its own: it gets the few texts it shows,
+  // with {count} left in place for it to fill.
+  const pageTexts = () => Object.fromEntries(["unreadLabel", "unreadTag", "unreadJumpOne", "unreadJumpMany", "unreadAbove"].map(key => [key, tr(key, settings.language, { count: "{count}" })]));
+  function configure(rescan = false) { if (settings) post("configure", { settings, settingsRevision,rescan,texts:pageTexts() }); }
   function acceptConfiguration(message){
     const revision=Number.isSafeInteger(message.settingsRevision)?message.settingsRevision:0;
     if(!message.settings||revision<settingsRevision)return;
+    if(message.strings)registerLanguage(message.settings.language,message.strings);
     const previous=settings,wasEnabled=settings?.archive,oldLanguage=settings?.language;settings=message.settings;settingsRevision=revision;
     if(!settings.archive){generation++;queue=[];removeOverlays();}
     // Turning a capture type on must pick up what is already on screen.

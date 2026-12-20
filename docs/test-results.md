@@ -2,6 +2,16 @@
 
 Evidence for each release, newest first. "Synthetic" means fixtures in a separate Chromium profile with HTTP blocked; "real Facebook" means a dedicated test account in a separate profile, following [testing.md](testing.md). Test file names below use the current layout (`tests/unit/`, `tests/browser/`, `tests/perf/`); reports and screenshots are under `test-results/`, which is not in git.
 
+## 0.8.1: twelve interface languages
+
+20 December 2026. Synthetic only.
+
+- `npm test`: **121/121 passed**. New: every added language has exactly the English keys and the same `{placeholders}`; settings keep only listed language codes; an unregistered language falls back to English. `npm run build`: passed.
+- `test:i18n`: the language menu lists 12 languages; English and Vietnamese pass the full check on every page, theme and width as before; then Japanese is chosen from the menu and Spanish, Portuguese, French, German, Indonesian, Thai, Chinese, Korean and Russian are applied in turn, each filling the overview text with no horizontal overflow (screenshots in `test-results/i18n-brand/overview-*.png`).
+- `test:unread`: all checks true, plus the line switching to German ("Neue Nachrichten") and back to English when the setting changes. This run caught a bug before release: the jump bar lost its number when its text came from the catalog; fixed.
+- Passed: `integration`, `focus`, `popup-guard`, `labels`, `settings`, `storage`, `recall`, `media`, `bridge`, `features`, `adapter`, `viewer`.
+- The new translations were checked for completeness and placeholders, not by native speakers.
+
 ## 0.8.0: unread line, popups stay unread, keep tabs loaded
 
 20 December 2026. Synthetic only. **Not yet tried on real Facebook** (an auto-opened popup and real unread messages need a second account).

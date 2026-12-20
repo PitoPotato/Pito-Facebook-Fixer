@@ -1,7 +1,10 @@
 import {MiB,normalizeSettings} from './shared.js';
 import {archivedMedia,localizeArchivedMedia} from './media-render.js';
 import staticMessages from './locales/static.json' with {type:'json'};
-import {tr,localeFor,localizeError} from './i18n.js';
+import {tr,localeFor,localizeError,translateEntry,registerLanguage,LANGUAGES} from './i18n.js';
+import {EXTRA_LANGUAGES} from './locales/extra/index.js';
+for(const [code,dictionary] of Object.entries(EXTRA_LANGUAGES))registerLanguage(code,dictionary);
+const staticText=key=>translateEntry(key,staticMessages[key],language);
 import {Archive as MessageArchive} from './archive.js';
 import {createBackup,restoreBackup} from './backup.js';
 import {sessionKeys} from './keys.js';
@@ -24,9 +27,9 @@ function renderFeedback(){const {key,state,params}=lastFeedback;$('feedback').te
 function feedback(key,state='saved',params={}){lastFeedback={key,state,params};renderFeedback();}
 function applyLanguage(){
  language=config?.language||'en';document.documentElement.lang=language;
- for(const node of document.querySelectorAll('[data-i18n]')){const entry=staticMessages[node.dataset.i18n];if(entry)node.textContent=entry[language];}
- for(const attribute of ['aria-label','placeholder','title'])for(const node of document.querySelectorAll(`[data-i18n-${attribute}]`)){const entry=staticMessages[node.getAttribute(`data-i18n-${attribute}`)];if(entry)node.setAttribute(attribute,entry[language]);}
- if($('languageButton')){$('languageCode').textContent=language.toUpperCase();$('languageButton').setAttribute('aria-label',t('languageSwitch'));$('languageButton').title=t('languageSwitch');}
+ for(const node of document.querySelectorAll('[data-i18n]')){if(staticMessages[node.dataset.i18n])node.textContent=staticText(node.dataset.i18n);}
+ for(const attribute of ['aria-label','placeholder','title'])for(const node of document.querySelectorAll(`[data-i18n-${attribute}]`)){const entry=staticMessages[node.getAttribute(`data-i18n-${attribute}`)];if(entry)node.setAttribute(attribute,staticText(node.getAttribute(`data-i18n-${attribute}`)));}
+ if($('languageButton')){$('languageCode').textContent=language.toUpperCase();$('languageButton').title=t('languageSwitch');$('languageSelect').setAttribute('aria-label',t('languageSwitch'));$('languageSelect').value=language;}
  renderFeedback();updatePageTitle();updateLimitsState();renderTab();
  if(archiveLoaded)localizeArchive();
  if(purgeKind&&$('purgeDescription'))$('purgeDescription').textContent=t(purgeTitles[purgeKind]);
@@ -115,7 +118,8 @@ chrome.storage.onChanged.addListener((changes,area)=>{
 chrome.runtime.onMessage.addListener((message,sender)=>{
  if(sender.id===chrome.runtime.id&&message.type==='archiveStats')displayStats(message.stats);
 });
-$('languageButton')?.addEventListener('click',()=>{if(config)savePatch({language:config.language==='en'?'vi':'en'}).catch(()=>{});});
+if($('languageSelect')){$('languageSelect').replaceChildren(...LANGUAGES.map(({code,name})=>Object.assign(document.createElement('option'),{value:code,textContent:name,lang:code})));
+ $('languageSelect').addEventListener('change',event=>{if(config&&event.target.value!==config.language)savePatch({language:event.target.value}).catch(()=>{});});}
 $('themeButton')?.addEventListener('click',()=>{if(!config)return;const theme=['system','light','dark'][(['system','light','dark'].indexOf(config.theme)+1)%3];savePatch({theme}).catch(()=>{});});
 $('openOptions')?.addEventListener('click',()=>chrome.runtime.openOptionsPage());
 
@@ -208,7 +212,7 @@ $('refreshArchive')?.addEventListener('click',safely(()=>loadArchive()));$('next
 $('archiveState')?.addEventListener('change',safely(()=>{archiveState=$('archiveState').value;return loadArchive();}));
 $('archiveSearch')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(safely(()=>{archiveQuery=$('archiveSearch').value.trim();return loadArchive();}),250);});
 function pageKey(){return ['overview','labels','storage','archive','backup','diagnostics'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';}
-function updatePageTitle(){if(popup)return;const name=staticMessages[pageKey()][language];$('currentPage').textContent=name;document.title=`${name} · PitoFacebookFixer`;}
+function updatePageTitle(){if(popup)return;const name=staticText(pageKey());$('currentPage').textContent=name;document.title=`${name} · PitoFacebookFixer`;}
 function navigate(){
  if(popup)return;const key=pageKey();
  for(const page of document.querySelectorAll('[data-page]'))page.hidden=page.dataset.page!==key;

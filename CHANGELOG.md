@@ -4,6 +4,16 @@ All notable changes to PitoFacebookFixer. Test evidence for each release is in [
 
 To update: replace the files in the folder the extension is loaded from (`dist` after `npm run build`), press **Reload** on the extension card in `chrome://extensions` or `edge://extensions`, check the version number, then reload every Facebook and Messenger tab. Old scripts keep running in tabs that were not reloaded. Do not remove the extension if you want to keep the archive and settings.
 
+## 0.8.1: twelve interface languages
+
+- **English stays the default**, and the interface can now be switched to **Vietnamese, Spanish, Portuguese (Brazil), French, German, Indonesian, Thai, Simplified Chinese, Japanese, Korean or Russian**. The EN/VI button in the popup and Settings is now a language menu showing each language by its own name.
+- The language covers Settings, the popup, the label and folder menus inside Messenger, the restored-message notes and the photo viewer.
+- The **unread line** ("New messages", the jump bar) now follows the extension's language instead of Facebook's, so it is English until you choose another language.
+- Facebook pages load only English, Vietnamese and the language you chose; the other languages are sent from the extension with your settings.
+- Translations of the new languages were written for this release and have not been reviewed by native speakers yet. Corrections are welcome.
+
+Tests: `tests/unit/i18n.test.js` checks that every language covers every English text with the same placeholders; `npm run test:i18n` switches through all twelve languages.
+
 ## 0.8.0: unread line, popups stay unread, keep tabs loaded
 
 **Unread line in Messenger (new, on by default, experimental).** When you open a chat, on facebook.com/messages or in a chat popup, a red "New messages" line sits above the first message you have not read, Discord-style. If it is out of view, an "N unread · Jump" bar pinned to the top of the chat's message list jumps to it.

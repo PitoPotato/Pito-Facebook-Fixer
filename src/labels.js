@@ -1,6 +1,7 @@
 import { accountId } from './shared.js';
 import { BUILTIN_NAMES, FOLDER_ICONS, MAX_NAME, threadIdFromHref, visibleFor } from './labels-core.js';
-import { tr } from './i18n.js';
+import { tr, registerLanguage } from './i18n.js';
+import { LANGUAGE_CODES } from './shared.js';
 
 // Chat labels and folders on Facebook.
 // - Messenger's own tab row ("All / Unread / Groups / Communities") is replaced
@@ -64,14 +65,15 @@ import { tr } from './i18n.js';
   }
   async function loadConfig() {
     try {
-      const { settings } = await rpc({ type: 'config' });
-      applySettings(settings);
+      const { settings, strings } = await rpc({ type: 'config' });
+      applySettings(settings, strings);
     } catch { /* The worker may be starting; configUpdate or the next load will follow. */ }
   }
-  function applySettings(settings) {
+  function applySettings(settings, strings) {
     if (!settings) return;
+    if (strings) registerLanguage(settings.language, strings);
     const wasEnabled = enabled, oldLanguage = language;
-    enabled = settings.chatLabels !== false; language = settings.language === 'vi' ? 'vi' : 'en';
+    enabled = settings.chatLabels !== false; language = LANGUAGE_CODES.includes(settings.language) ? settings.language : 'en';
     if (enabled && !wasEnabled) { start(); loadLabels(); }
     else if (!enabled && wasEnabled) shutdown();
     else if (oldLanguage !== language) schedule(true);
@@ -695,7 +697,7 @@ import { tr } from './i18n.js';
     }
   }
   chrome.runtime.onMessage.addListener(message => {
-    if (message?.type === 'configUpdate') applySettings(message.settings);
+    if (message?.type === 'configUpdate') applySettings(message.settings, message.strings);
     else if (message?.type === 'labelsUpdate' && enabled) loadLabels();
   });
   // A Facebook account switch keeps the tab; check the account on focus.

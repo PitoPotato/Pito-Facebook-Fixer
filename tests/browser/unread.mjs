@@ -138,6 +138,12 @@ try{
   await sleep(1800);
   await page.evaluate(()=>fb.open(30003));
   await until(async()=>await dividerBefore()==='mid.$a5','line before switch-off');
+  // The line follows the extension's language, including one sent with the settings.
+  await rpc({type:'save',settings:{language:'de'}});
+  await until(async()=>/Neue Nachrichten/.test(await page.locator('.pff-unread-divider').innerText()),'The line did not switch to German');
+  await rpc({type:'save',settings:{language:'en'}});
+  await until(async()=>/New messages/.test(await page.locator('.pff-unread-divider').innerText()),'The line did not switch back to English');
+  report.followsLanguage=true;
   await rpc({type:'save',settings:{unreadDivider:false}});
   await until(async()=>await page.locator('.pff-unread-divider,.pff-unread-jump').count()===0,'Turning the setting off did not remove the line');
   report.switchOff=true;

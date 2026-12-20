@@ -7,6 +7,8 @@ export const DEFAULTS = Object.freeze({
   cleanupRemoved: true, imageRetentionDays: 0, voiceRetentionDays: 0, videoRetentionDays: 0, fileRetentionDays: 0, autoVoice: true, keepTab: false,
   saveStickers: true, saveFiles: true, saveVideo: false, maxVideoMiB: 32, bridgeCapture: true, chatLabels: true, unreadDivider: true,
 });
+// Interface languages; names and locales are in i18n.js.
+export const LANGUAGE_CODES = Object.freeze(['en', 'vi', 'es', 'pt', 'fr', 'de', 'id', 'th', 'zh', 'ja', 'ko', 'ru']);
 export const CHANNEL = "pito-facebook-fixer:v1";
 export const MAX_TEXT = 16000;
 export const MAX_BATCH = 64;
@@ -26,7 +28,7 @@ export function normalizeSettings(value = {}) {
   out.maxVideoMiB = clamp(value.maxVideoMiB, out.maxVideoMiB, 1, 64);
   out.blockStory=false; // Suspended while the feature is under development.
   if(['system','light','dark'].includes(value.theme))out.theme=value.theme;
-  if(['en','vi'].includes(value.language))out.language=value.language;
+  if(LANGUAGE_CODES.includes(value.language))out.language=value.language;
   return out;
 }
 export const validId = value => typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);

@@ -37,12 +37,15 @@ function visible(element) {
 
 export function installUnreadDivider(config, count = () => {}) {
   const required = name => { try { return window.require(name); } catch { return null; } };
-  const vi = () => /^vi\b/i.test(document.documentElement.lang || navigator.language || "");
+  // Texts come from the extension's language setting (English until configured).
+  const ENGLISH = { unreadLabel: "New messages", unreadTag: "NEW", unreadJumpOne: "1 unread message · Jump", unreadJumpMany: "{count} unread messages · Jump", unreadAbove: "More unread above · Scroll up" };
+  const say = key => config().texts?.[key] || ENGLISH[key];
+  const language = () => say("unreadLabel") + "|" + say("unreadJumpMany");
   const text = {
-    label: () => vi() ? "Tin nhắn mới" : "New messages",
-    tag: () => vi() ? "MỚI" : "NEW",
-    jump: (n, more) => vi() ? `${n}${more ? "+" : ""} tin nhắn chưa đọc · Xem` : `${n}${more ? "+" : ""} unread message${n === 1 && !more ? "" : "s"} · Jump`,
-    above: () => vi() ? "Còn tin chưa đọc phía trên · Cuộn lên" : "More unread above · Scroll up",
+    label: () => say("unreadLabel"),
+    tag: () => say("unreadTag"),
+    jump: (n, more) => n === 1 && !more ? say("unreadJumpOne") : say("unreadJumpMany").replace("{count}", `${n}${more ? "+" : ""}`),
+    above: () => say("unreadAbove"),
   };
   let database = null, pollTimer = null, polls = 0, scanQueued = false;
   // thread -> { value, previous, movedAt }
@@ -201,8 +204,8 @@ export function installUnreadDivider(config, count = () => {}) {
         divider.className = "pff-unread-divider"; divider.setAttribute("role", "separator");
         divider.dataset.pffUnread = "";
       }
-      if (divider.dataset.lang !== String(vi())) {
-        divider.dataset.lang = String(vi());
+      if (divider.dataset.lang !== language()) {
+        divider.dataset.lang = language();
         const label = document.createElement("span"); label.textContent = text.label();
         const tag = document.createElement("b"); tag.textContent = text.tag();
         divider.replaceChildren(label, tag);

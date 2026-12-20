@@ -141,6 +141,7 @@ const retryKey = item => `${item.account}|${item.id}`;
       const firstConfiguration = !configured;
       const previousArchive = config.archive;
       for (const key of Object.keys(DEFAULTS)) if (typeof data.settings[key] === typeof DEFAULTS[key]) config[key] = data.settings[key];
+      if (data.texts && typeof data.texts === "object") config.texts = Object.fromEntries(Object.entries(data.texts).filter(([, value]) => typeof value === "string").map(([key, value]) => [key, value.slice(0, 200)]));
       configured = true;
       const held = early; early = [];
       if (bridgeOn()) for (const item of held) accept(item);

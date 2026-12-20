@@ -14,7 +14,7 @@
   "themeDark":{"en":"Dark","vi":"Tối"},
   "themeTitle":{"en":"Appearance: {theme}. Click to change.","vi":"Giao diện: {theme}. Nhấn để chuyển."},
   "themeAria":{"en":"Change appearance — currently {theme}","vi":"Đổi giao diện — hiện tại {theme}"},
-  "languageSwitch":{"en":"Switch to Vietnamese","vi":"Chuyển sang tiếng Anh"},
+  "languageSwitch":{"en":"Language","vi":"Ngôn ngữ"},
   "quotaFull":{"en":"The browser's storage is full, so some captures could not be saved. To make room, {files} files were dropped and {freed} of the oldest ordinary messages were removed; recalled messages are kept. Not saved: {skipped}. New photos and files are paused for now. Free up disk space, or lower the budget and clean up media.","vi":"Bộ nhớ của trình duyệt đã đầy nên một số tin chưa lưu được. Để có chỗ, đã bỏ {files} ảnh/tệp và xoá {freed} tin thường cũ nhất; tin thu hồi vẫn được giữ nguyên. Chưa lưu được: {skipped} tin. Tạm ngừng lưu ảnh và tệp mới. Hãy giải phóng ổ đĩa, hoặc giảm ngân sách và dọn bớt ảnh/tệp."},
   "diskLow":{"en":"The browser has only about {free} MiB of storage left. Photos and files are paused; text and recalled messages are still saved.","vi":"Trình duyệt chỉ còn khoảng {free} MiB bộ nhớ. Đã tạm ngừng lưu ảnh và tệp; chữ và tin thu hồi vẫn được lưu."},
   "capacityBlocked":{"en":"New captures are paused to keep protected recalled messages ({size} MiB). Increase the budget or clean up the archive to continue.","vi":"Kho đã dừng lưu mới để giữ tin thu hồi được bảo vệ ({size} MiB). Tăng ngân sách hoặc chủ động dọn kho để tiếp tục."},
@@ -218,5 +218,10 @@
   "folderDeleteAria":{"en":"Delete folder","vi":"Xóa thư mục"},
   "folderDeleteConfirm":{"en":"Delete folder “{name}”? Its {count} chats go back to the main list.","vi":"Xóa thư mục “{name}”? {count} đoạn chat trong đó sẽ về lại danh sách chính."},
   "labelsNone":{"en":"No labels yet. Add one here, or from the tag button on any chat.","vi":"Chưa có nhãn nào. Thêm ở đây, hoặc từ nút hình nhãn trên đoạn chat."},
-  "foldersNone":{"en":"No folders yet. Add one here, or from the tag button on any chat.","vi":"Chưa có thư mục nào. Thêm ở đây, hoặc từ nút hình nhãn trên đoạn chat."}
+  "foldersNone":{"en":"No folders yet. Add one here, or from the tag button on any chat.","vi":"Chưa có thư mục nào. Thêm ở đây, hoặc từ nút hình nhãn trên đoạn chat."},
+  "unreadLabel":{"en":"New messages","vi":"Tin nhắn mới"},
+  "unreadTag":{"en":"NEW","vi":"MỚI"},
+  "unreadJumpOne":{"en":"1 unread message · Jump","vi":"1 tin nhắn chưa đọc · Xem"},
+  "unreadJumpMany":{"en":"{count} unread messages · Jump","vi":"{count} tin nhắn chưa đọc · Xem"},
+  "unreadAbove":{"en":"More unread above · Scroll up","vi":"Còn tin chưa đọc phía trên · Cuộn lên"}
 }

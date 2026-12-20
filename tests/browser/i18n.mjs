@@ -33,12 +33,12 @@ try{
  await rpc({type:'observe',items});await rpc({type:'observe',items:items.map(item=>({...item,removed:true}))});
  await ui.getByRole('link',{name:'Storage',exact:true}).click();await ui.locator('[name="budgetMiB"]').fill('96');
  const popup=await context.newPage();await popup.goto(base+'popup.html');await ready(popup);
- await ui.getByRole('button',{name:'Switch to Vietnamese',exact:true}).click();
+ assert.equal(await ui.locator('#languageSelect option').count(),12);await ui.getByRole('combobox',{name:'Language',exact:true}).selectOption('vi');
  await until(async()=>await popup.locator('html').getAttribute('lang')==='vi','Language did not sync to popup');await verifyStatic(ui,'vi');await verifyStatic(popup,'vi');
  assert.equal(await ui.locator('[name="budgetMiB"]').inputValue(),'96','Changing language erased an unapplied numeric draft');
  assert.equal((await rpc({type:'config'})).settings.maxBytes,48*1024*1024);assert.equal((await rpc({type:'config'})).settings.retentionDays,19);
  await popup.reload();await ready(popup);assert.equal(await popup.locator('html').getAttribute('lang'),'vi');
- await popup.locator('#languageButton').click();await until(async()=>await ui.locator('html').getAttribute('lang')==='en','Popup language change did not sync to options');
+ await popup.locator('#languageSelect').selectOption('en');await until(async()=>await ui.locator('html').getAttribute('lang')==='en','Popup language change did not sync to options');
  await popup.close();await ui.reload();await ready(ui);assert.equal(await ui.locator('html').getAttribute('lang'),'en');
  for(const language of ['en','vi']){
   await rpc({type:'save',settings:{language}});await until(async()=>await ui.locator('html').getAttribute('lang')===language,'Language not applied');
@@ -55,7 +55,7 @@ try{
   assert.equal(await ui.locator('.message-body img').count(),0,'Message text was interpreted as HTML');
   await until(async()=>ui.locator('.archive-row img').evaluate(n=>n.complete&&n.naturalWidth>0),'Saved photo did not decode');
   await ui.locator('.archive-row img').evaluate(n=>{window.originalSavedImage=n;});
-  await ui.locator('#languageButton').click();await until(async()=>await ui.locator('html').getAttribute('lang')!==language,'Archive language did not switch');
+  await ui.locator('#languageSelect').selectOption(language==='en'?'vi':'en');await until(async()=>await ui.locator('html').getAttribute('lang')!==language,'Archive language did not switch');
   assert.equal(await ui.locator('.archive-row img').evaluate(n=>n===window.originalSavedImage),true,'Language switch replaced a saved media element');
   await rpc({type:'save',settings:{language}});await until(async()=>await ui.locator('html').getAttribute('lang')===language,'Language did not restore');
   await ui.evaluate(()=>location.hash='storage');await ui.locator('#requestImages').click();
@@ -65,6 +65,14 @@ try{
   for(const width of [375,768]){await ui.setViewportSize({width,height:900});for(const route of ['overview','storage','archive','diagnostics']){await ui.evaluate(route=>location.hash=route,route);assert.equal(await ui.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${language}/${route} overflow ${width}`);}}
   await ui.setViewportSize({width:1440,height:1000});
  }
+ // Every added language is chosen from the same menu and fills every static text.
+ const extraCatalog=JSON.parse(await readFile('src/locales/extra/ja.json','utf8'));
+ await ui.locator('#languageSelect').selectOption('ja');await until(async()=>await ui.locator('html').getAttribute('lang')==='ja','Japanese not applied');
+ await ui.evaluate(()=>location.hash='overview');
+ assert.equal(await ui.locator('#languageCode').textContent(),'JA');assert.equal(await ui.locator('[data-i18n="overviewTitle"]').textContent(),extraCatalog.overviewTitle);
+ assert.equal(await ui.locator('#languageSelect').getAttribute('aria-label'),extraCatalog.languageSwitch);
+ for(const code of ['es','pt','fr','de','id','th','zh','ko','ru']){await rpc({type:'save',settings:{language:code}});await until(async()=>await ui.locator('html').getAttribute('lang')===code,`${code} not applied`);const dictionary=JSON.parse(await readFile(`src/locales/extra/${code}.json`,'utf8'));assert.equal(await ui.locator('[data-i18n="overviewTitle"]').textContent(),dictionary.overviewTitle);assert.equal(await ui.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${code} overflows`);await ui.screenshot({path:path.join(output,`overview-${code}.png`)});}
+ await rpc({type:'save',settings:{language:'en'}});await until(async()=>await ui.locator('html').getAttribute('lang')==='en','English not restored');
  assert.equal((await rpc({type:'config'})).settings.autoVoice,false);assert.equal((await rpc({type:'config'})).settings.cleanupRemoved,false);assert.equal(remote.length,0);assert.deepEqual(errors,[]);
  const manifest=await ui.evaluate(()=>chrome.runtime.getManifest());assert.deepEqual(Object.keys(manifest.icons).sort(),['128','16','32','48']);
  const report={passed:true,synthetic:true,primaryFacebookUsed:false,englishDefault:true,staticStrings:Object.keys(catalog).length,bilingualAllPages:true,crossViewSync:true,reloadPersistence:true,draftsAndOtherSettingsPreserved:true,messageBodiesNotTranslated:true,mediaNodePreserved:true,bilingualDialogsAndErrors:true,responsive:true,logoLoaded:true,toolbarIcons:true,remoteResources:false};

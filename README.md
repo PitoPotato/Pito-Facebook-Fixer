@@ -1,6 +1,6 @@
 # PitoFacebookFixer
 
-A Manifest V3 extension for desktop Chrome and Edge that fixes a few everyday annoyances on Facebook and Messenger. Version **0.8.0**. The interface is available in English (default) and Vietnamese.
+A Manifest V3 extension for desktop Chrome and Edge that fixes a few everyday annoyances on Facebook and Messenger. Version **0.8.1**. The interface is in English by default; pick another language from the language menu in the popup or Settings: Tiếng Việt, Español, Português (Brasil), Français, Deutsch, Bahasa Indonesia, ไทย, 简体中文, 日本語, 한국어 or Русский.
 
 - **Keep typing focus.** New chat popups can no longer steal the caret while you type.
 - **Fewer automatic refreshes.** Facebook's automatic reloads and redirects to the home page are cancelled where possible, so you keep your place.
@@ -100,7 +100,7 @@ src/                Extension source, bundled by esbuild
   guards.js         Typing focus and refresh guards
   labels*.js        Chat labels and folders
   ui.js, i18n.js    Popup and settings pages, translations
-  locales/          English and Vietnamese strings
+  locales/          English and Vietnamese strings; extra/ holds the other languages
 tests/
   unit/             Node unit and regression tests
   browser/          Playwright suites that load the built extension against fixtures

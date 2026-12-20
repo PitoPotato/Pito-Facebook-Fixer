@@ -1,13 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {normalizeSettings} from '../../src/shared.js';
-import {tr,localeFor,localizeError} from '../../src/i18n.js';
+import {normalizeSettings,LANGUAGE_CODES} from '../../src/shared.js';
+import {tr,localeFor,localizeError,registerLanguage,LANGUAGES} from '../../src/i18n.js';
+import {EXTRA_LANGUAGES} from '../../src/locales/extra/index.js';
 
-test('English is the default for new and existing settings; language is restricted to en/vi',()=>{
-  for(const language of [undefined,'auto','fr','',null])assert.equal(normalizeSettings({language}).language,'en');
-  assert.equal(normalizeSettings({language:'vi'}).language,'vi');
+test('English is the default for new and existing settings; only listed languages are kept',()=>{
+  for(const language of [undefined,'auto','xx','',null,'EN'])assert.equal(normalizeSettings({language}).language,'en');
+  for(const language of LANGUAGE_CODES)assert.equal(normalizeSettings({language}).language,language);
   assert.equal(normalizeSettings({language:'en',theme:'dark',maxBytes:64*1024*1024}).theme,'dark');
+  assert.deepEqual(LANGUAGES.map(entry=>entry.code),[...LANGUAGE_CODES]);assert.equal(LANGUAGE_CODES[0],'en');
+});
+test('every added language covers every English text with the same placeholders',async()=>{
+  const placeholders=s=>[...s.matchAll(/\{(\w+)\}/g)].map(m=>m[1]).sort();
+  const english={};
+  for(const name of ['static','messages'])for(const [key,value] of Object.entries(JSON.parse(await readFile(`src/locales/${name}.json`,'utf8'))))english[key]=value.en;
+  assert.deepEqual(Object.keys(EXTRA_LANGUAGES).sort(),LANGUAGE_CODES.filter(code=>code!=='en'&&code!=='vi').sort());
+  for(const [code,dictionary] of Object.entries(EXTRA_LANGUAGES)){
+    assert.deepEqual(Object.keys(dictionary).sort(),Object.keys(english).sort(),`${code}: keys differ from English`);
+    for(const [key,text] of Object.entries(english)){assert.ok(dictionary[key].trim(),`${code}.${key} empty`);assert.deepEqual(placeholders(dictionary[key]),placeholders(text),`${code}.${key}`);}
+  }
+});
+test('an added language is used once registered and falls back to English before that',()=>{
+  assert.equal(tr('errBusy','de'),'The archive is busy. Please try again.');
+  registerLanguage('de',EXTRA_LANGUAGES.de);
+  assert.equal(tr('errBusy','de'),EXTRA_LANGUAGES.de.errBusy);assert.equal(tr('galleryPosition','de',{index:2,count:5}),'Foto 2 von 5');
+  assert.equal(localeFor('ja'),'ja-JP');assert.equal(localeFor('xx'),'en-US');
+  registerLanguage('en',{errBusy:'x'});registerLanguage('xx',{errBusy:'x'});assert.equal(tr('errBusy','en'),'The archive is busy. Please try again.');
 });
 test('every static and dynamic message has matching English/Vietnamese placeholders',async()=>{
   for(const name of ['static','messages']){

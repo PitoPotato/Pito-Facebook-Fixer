@@ -3,6 +3,7 @@ import { DEFAULTS, MAX_BATCH, messageMeta, normalizeSettings, validId } from "./
 import { classifySender, senderDiagnostics } from "./sender.js";
 import {MAX_ASSETS,MAX_MESSAGE_MEDIA_BYTES,MAX_VIDEO_BYTES,UPLOAD_CHUNK_BYTES,assetLimit,validMediaDescriptor,decodeBase64,readMedia,detectedMime,mediaUrlKey} from './media.js';
 import { sessionKeys } from "./keys.js";
+import { EXTRA_LANGUAGES } from "./locales/extra/index.js";
 import { LABELS_KEY, normalizeLabels, labelsForAccount, assignThread, assignFolder, replaceCategories, replaceFolders, mergeLabels, rememberNames, createCategory, createFolder, updateFolder, deleteFolder } from "./labels-core.js";
 
 const archive = new Archive(undefined, sessionKeys);
@@ -12,7 +13,9 @@ const UPLOAD_TTL = 60000, MAX_UPLOAD_BUFFER = 96 * 1024 * 1024;
 let chain = Promise.resolve(), pending = 0;
 const uploads = new Map();
 const settings = async () => normalizeSettings((await chrome.storage.local.get("settings")).settings);
-const configuration=async()=>{const stored=await chrome.storage.local.get(['settings','settingsRevision']);return {settings:normalizeSettings(stored.settings),settingsRevision:stored.settingsRevision||0};};
+// Content scripts carry only English and Vietnamese; any other language's
+// texts travel with the settings so Facebook pages don't load every language.
+const configuration=async()=>{const stored=await chrome.storage.local.get(['settings','settingsRevision']);const current=normalizeSettings(stored.settings),strings=EXTRA_LANGUAGES[current.language];return {settings:current,settingsRevision:stored.settingsRevision||0,...(strings?{strings}:{})};};
 // What the browser itself reports for this extension's storage. Read at most
 // once every 30 seconds; a full disk turns off new files before they are fetched.
 const LOW_SPACE_BYTES = 64 * 1024 * 1024;
