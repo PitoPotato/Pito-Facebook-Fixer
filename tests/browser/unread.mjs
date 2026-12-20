@@ -90,6 +90,12 @@ try{
   // seen by the 2-second check, a removed chat at once).
   await page.evaluate(()=>{document.getElementById('scroll').scrollTop=1e6;});
   await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !!j&&!j.hidden;}),'bar before hiding');
+  // The bar is part of the chat window: another popup drawn over the chat covers it too.
+  assert.equal(await page.evaluate(()=>{
+    const j=document.querySelector('.pff-unread-jump');if(!j.closest('[role="log"]'))return 'outside the chat';
+    const r=j.getBoundingClientRect(),cover=document.createElement('div');cover.id='cover';cover.style.cssText='position:fixed;inset:0;z-index:5;background:#fff';document.body.append(cover);
+    const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);cover.remove();return top===cover?'covered':'on top';}),'covered','The bar must sit inside the chat and under popups drawn over it');
+  report.barInsideChat=true;
   await page.evaluate(()=>{document.getElementById('main').style.display='none';});
   await until(async()=>page.evaluate(()=>{const j=document.querySelector('.pff-unread-jump');return !j||j.hidden;}),'The bar stayed after the chat was hidden',3000);
   await page.evaluate(()=>{document.getElementById('main').style.display='';});

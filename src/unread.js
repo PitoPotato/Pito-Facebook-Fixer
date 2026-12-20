@@ -23,7 +23,7 @@ const STYLE = `
 .pff-unread-divider::before,.pff-unread-divider::after{content:"";flex:1;height:1px;background:#f23f43}
 .pff-unread-divider span{color:#f23f43;white-space:nowrap}
 .pff-unread-divider b{background:#f23f43;color:#fff;border-radius:4px;padding:0 5px;font-size:10px;line-height:16px;letter-spacing:.3px}
-.pff-unread-jump{position:fixed;z-index:3;display:flex;align-items:center;gap:8px;padding:5px 12px;border:0;border-radius:0 0 8px 8px;background:#5865f2;color:#fff;cursor:pointer;font:600 12px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+.pff-unread-jump{position:absolute;top:0;left:50%;transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:8px;padding:5px 12px;border:0;border-radius:0 0 8px 8px;background:#5865f2;color:#fff;white-space:nowrap;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;cursor:pointer;font:600 12px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .pff-unread-jump[hidden]{display:none}
 `;
 
@@ -212,9 +212,11 @@ export function installUnreadDivider(config, count = () => {}) {
     } else if (session.divider && !session.divider.isConnected) session.divider = null;
     placeJump(session, row);
   }
+  // The bar lives inside the chat's own list, pinned to its top edge, so it
+  // moves, hides and is covered together with the chat window.
   function placeJump(session, row) {
-    const box = visible(session.list) ? scroller(session.list) : null;
-    if (!box || !visible(box)) { session.jump?.remove(); session.jump = null; return; }
+    const box = scroller(session.list);
+    if (!box) { session.jump?.remove(); session.jump = null; return; }
     const area = box.getBoundingClientRect();
     const above = row ? session.divider && session.divider.getBoundingClientRect().bottom < area.top + 4 : session.partial || session.count > 0;
     if (!above || area.width < 120) { if (session.jump) session.jump.hidden = true; return; }
@@ -228,14 +230,14 @@ export function installUnreadDivider(config, count = () => {}) {
         if (s.divider?.isConnected) s.divider.scrollIntoView({ block: "center", behavior: "smooth" });
         else { const b = scroller(s.list); if (b) b.scrollTop -= b.clientHeight * 0.9; }
       });
-      document.body.append(jump);
+    }
+    if (jump.parentElement !== session.list) {
+      if (getComputedStyle(session.list).position === "static") session.list.style.position = "relative";
+      session.list.append(jump);
     }
     jump.hidden = false;
     const label = row ? text.jump(session.count, session.partial) : text.above();
     if (jump.textContent !== label) jump.textContent = label;
-    jump.style.top = `${Math.round(area.top)}px`;
-    jump.style.left = `${Math.round(area.left + area.width / 2)}px`;
-    jump.style.transform = "translateX(-50%)";
   }
 
   // ---- Scan: runs after page changes, at most once a frame ----
