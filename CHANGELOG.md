@@ -4,7 +4,17 @@ All notable changes to PitoFacebookFixer. Test evidence for each release is in [
 
 To update: replace the files in the folder the extension is loaded from (`dist` after `npm run build`), press **Reload** on the extension card in `chrome://extensions` or `edge://extensions`, check the version number, then reload every Facebook and Messenger tab. Old scripts keep running in tabs that were not reloaded. Do not remove the extension if you want to keep the archive and settings.
 
-## Unreleased: chat popups that open by themselves stay unread
+## 0.8.0: unread line, popups stay unread, keep tabs loaded
+
+**Unread line in Messenger (new, on by default, experimental).** When you open a chat, on facebook.com/messages or in a chat popup, a red "New messages" line sits above the first message you have not read, Discord-style. If it is out of view, an "N unread · Jump" bar pinned to the top of the chat's message list jumps to it.
+- The read position is Messenger's own (`lastReadWatermarkTimestampMs`), so chats read on your phone count as read. It is remembered before Messenger moves it on open.
+- Your own messages and admin notices are skipped, as in Messenger's own unread count.
+- The line uses Messenger's row colour, so it fits the default theme and picture themes. The jump bar lives inside the chat, so it moves, hides and is covered together with the chat.
+- Switch: **Unread line** in the popup, **Mark where unread messages start** in Settings.
+
+**Keep Facebook tabs loaded (new, off by default).** In Settings, asks Chrome's Memory Saver not to unload open Facebook and Messenger tabs; an unloaded tab captures nothing. Turning it off hands the tabs back to Chrome. No new permission.
+
+### Chat popups that open by themselves stay unread
 
 **Problem.** While you browse or leave facebook.com idle, a new message makes Facebook open its chat popup by itself. The caret jumped into that popup and the message was marked as seen although you had not read it. Messenger sends a read receipt for a popup only while it is the "focused" chat tab and you are active on the page; such a popup could become the focused tab without you touching it (it inherits the focus of a tab it pushes aside, or a focus event lands in it), and a focused tab also pulls the caret into its message box.
 
@@ -12,6 +22,8 @@ To update: replace the files in the folder the extension is loaded from (`dist` 
 - A popup you did not open or click gets neither the caret nor the "focused" state, so Messenger sends no read receipt for it. The message stays unread until you click the popup.
 - Only your own click or key can focus a popup: clicking inside it, opening a chat from the chat list or a Message button (its popup may load for a few seconds), or Tab. Typing elsewhere, or Enter that sends a message, does not count.
 - Messenger's chat state is guarded at its reducer (`MWChatStateV2.react`), so every route that marks a tab focused is covered, and focus events in an unchosen popup are kept from Messenger.
+
+Tests: `npm run test:unread` and `npm run test:popup-guard` (new). Repository: documentation moved to English, tests reorganised into `tests/unit`, `tests/browser` and `tests/perf`.
 
 ## 0.7.1: firmer typing focus, safe archive when storage is full
 

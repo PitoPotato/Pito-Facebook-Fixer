@@ -2,6 +2,16 @@
 
 Evidence for each release, newest first. "Synthetic" means fixtures in a separate Chromium profile with HTTP blocked; "real Facebook" means a dedicated test account in a separate profile, following [testing.md](testing.md). Test file names below use the current layout (`tests/unit/`, `tests/browser/`, `tests/perf/`); reports and screenshots are under `test-results/`, which is not in git.
 
+## 0.8.0: unread line, popups stay unread, keep tabs loaded
+
+20 December 2026. Synthetic only. **Not yet tried on real Facebook** (an auto-opened popup and real unread messages need a second account).
+
+- `npm test`: **119/119 passed**. `npm run build`: passed.
+- `test:unread` (new): all 15 checks true, 0 page errors: the line sits at the first unread message; own messages and notices are skipped; the read position is taken from before Messenger moves it on open; the jump bar is inside the chat and hides with it; theme background; new messages while the chat is open do not add a line; survives re-render; read or reopened chats have no line; replying clears it; the switch removes it.
+- `test:popup-guard` (new) **4/4**: a popup arriving after a click elsewhere, or beside an open chat, is not focused; typing elsewhere does not let a popup in; opening a chat from the list and Tab into a popup work as before; switch off restores Facebook's behaviour.
+- Passed: `integration`, `focus`, `labels`, `settings` 4, `storage`, `recall`, `media` 4, `bridge`, `features` 4, `i18n`, `adapter` 4, `viewer` 4.
+- Keep tabs loaded: checked manually in the QA browser when the option was built (discarding turned off, kept across navigation, restored when switched off); no automated suite.
+
 ## 0.7.1: typing focus, archive when storage is full
 
 17 December 2026. Synthetic only. **Not yet tried on real Facebook** (a real popup needs another account to send a message).

@@ -1,10 +1,11 @@
 # PitoFacebookFixer
 
-A Manifest V3 extension for desktop Chrome and Edge that fixes a few everyday annoyances on Facebook and Messenger. Pre-release **0.7.1**. The interface is available in English (default) and Vietnamese.
+A Manifest V3 extension for desktop Chrome and Edge that fixes a few everyday annoyances on Facebook and Messenger. Pre-release **0.8.0**. The interface is available in English (default) and Vietnamese.
 
 - **Keep typing focus.** New chat popups can no longer steal the caret while you type.
 - **Fewer automatic refreshes.** Facebook's automatic reloads and redirects to the home page are cancelled where possible, so you keep your place.
 - **Save recalled messages.** Messages are archived locally as they arrive; when someone unsends one, the saved copy is shown inside Facebook's own "unsent" bubble.
+- **Unread line.** A red line marks where the unread messages of a chat begin, with a bar that jumps to it.
 - **Chat labels and folders.** Your own labels to filter chats right in Messenger's tab row, and folders that fold several chats into one row.
 
 Everything stays in your browser. There is no backend, no analytics and nothing is uploaded.
@@ -25,10 +26,13 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | Feature | What it does | Limits |
 |---|---|---|
 | Keep typing focus | Blocks every way a newly opened chat takes the caret (focusing its composer, window or header, moving the selection, or blurring your field). Works for chat composers, comments and search, from the moment you click a field, for up to 10 minutes idle. The caret is remembered by character offset, so it stays put when Facebook's editor re-renders text (including Vietnamese input with diacritics). | Clicking elsewhere, Tab or Esc releases it as usual. |
+| Keep auto-opened popups unread | A chat popup Facebook opens by itself (new message while you browse) gets neither the caret nor Messenger's "focused" state, so no read receipt is sent until you click it. Part of the typing-focus switch. | Opening a chat yourself, clicking in it or Tab still marks it read as usual. |
 | Fewer automatic refreshes | Cancels automatic reload/reset navigations on the feed. Visibility and focus events are left untouched so chat popups still mark messages as read. | Messages pages and the login flow are never touched. Facebook can still rebuild the feed in JavaScript, and the browser can still discard the tab. |
 | Save and show recalled messages | Saves text, emoji, photos, voice notes, stickers, GIFs, files and (optionally) videos with sender, reply and up to 5 earlier edits. Recalled messages are restored inside Facebook's own bubble, with a tooltip naming the source. Photos show as a grid with a full-screen viewer (zoom, pan, swipe, download). | Only captures what reaches an open Facebook or Messenger tab. Photos may be previews. Media in chats that were never opened cannot be saved. |
 | Read from Messenger's data (experimental) | Captures messages as Messenger receives them, before they are drawn and in chats that are not open, with exact sender and send time. Read-only. | Depends on Facebook's internal module names; when they change it goes quiet and the on-screen capture keeps working. |
 | Backup and password lock | Export/import an encrypted `.pffbak` file (messages, labels and folders). Optional password lock encrypts the archive at rest. | A forgotten password cannot be recovered; the only way out is to clear the archive. |
+| Unread line (experimental) | Opening a chat shows a red "New messages" line above the first unread message and a jump bar when it is out of view, on facebook.com/messages and in popups. Uses Messenger's own read position. | Depends on Messenger's internal store; if it changes, the line simply does not appear. |
+| Keep tabs loaded (off by default) | Asks Chrome not to unload open Facebook and Messenger tabs, so capture keeps running. | Uses more memory. |
 | Chat labels and folders | Up to 12 labels and 20 folders, created from a tag button on each chat or in Settings. Filters live in Messenger's tab row; folders collapse their chats into one row. | Covers chats Facebook has loaded (plus chats remembered by name). Stored per Facebook account in this browser only. |
 | Block "seen" on stories | **In development, disabled.** Facebook records story views as usual. | — |
 
