@@ -199,19 +199,20 @@ try{
   await until(async()=>await page.locator('.pff-unread-divider').count()===0,'Unsupported range API left an old boundary');
   await page.evaluate(()=>{window.breakRange=false;});
 
-  const hiddenReads=await page.evaluate(()=>{
+  await page.evaluate(()=>{
     Object.defineProperty(document,'hidden',{configurable:true,value:true});
     document.dispatchEvent(new Event('visibilitychange'));
-    return {...fb.reads};
   });
-  await sleep(1700);
+  await sleep(300); // a read already under way may finish
+  const hiddenReads=await page.evaluate(()=>({...fb.reads}));
+  await sleep(3500);
   assert.deepEqual(await page.evaluate(()=>fb.reads),hiddenReads);
   await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
   await rpc({type:'save',settings:{unreadDivider:false}});
   await until(async()=>await page.locator('.pff-unread-divider,.pff-unread-jump').count()===0,'Turning the setting off did not remove the line');
   report.switchOff=true;
   const disabledReads=await page.evaluate(()=>({...fb.reads}));
-  await sleep(1700);
+  await sleep(3500);
   assert.deepEqual(await page.evaluate(()=>fb.reads),disabledReads);
   assert.equal(disabledReads.materialized,0,'The divider materialized a whole store query');
 

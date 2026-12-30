@@ -137,6 +137,8 @@ import { LANGUAGE_CODES } from './shared.js';
   // one is the live one). They are found on their own, so the row stays when a
   // tab such as "Unread" shows no chats at all.
   const FOLLOWS = Node.DOCUMENT_POSITION_FOLLOWING;
+  // Their wording is only needed while a list shows no chats: a list with chats
+  // in it is recognised in any language.
   const mainTabs = [
     'all|unread|groups', 'tất cả|chưa đọc|nhóm', 'todos|no leídos|grupos', 'todas|não lidas|grupos',
     'tout|non lus|groupes', 'toutes|non lues|groupes', 'alle|ungelesen|gruppen',
@@ -148,27 +150,29 @@ import { LANGUAGE_CODES } from './shared.js';
   function tabRows(lists) {
     const scopes = new Map();
     for (const tablist of document.querySelectorAll('[role=tablist]')) {
-      if (tablist.closest(`[${UI}]`) || !mainTabs.includes(tabSignature(tablist))) continue;
+      if (tablist.closest(`[${UI}]`) || !tablist.querySelector('[role=tab]')) continue;
       const scope = tablist.closest('[role=navigation],[role=dialog]');
       if (!scope) continue;
       if (!scopes.has(scope)) scopes.set(scope, []);
       scopes.get(scope).push(tablist);
     }
     return [...scopes].map(([scope, tablists]) => {
-      const tablist = tablists.at(-1);
+      const main = tablists.filter(node => node.querySelectorAll('[role=tab]').length >= 3 || mainTabs.includes(tabSignature(node)));
+      const tablist = main.at(-1);
+      if (!tablist) return null;
       const grid = [...scope.querySelectorAll('[role=grid]')].find(node =>
         node.closest('[role=navigation],[role=dialog]') === scope && tablist.compareDocumentPosition(node) & FOLLOWS);
-      if (!grid || !(recognized.has(grid) || lists.has(grid) ||
-          grid.getAttribute('aria-label') === 'Chats' || scope.getAttribute('aria-label') === 'Chats')) return null;
+      if (!grid || !(recognized.has(grid) || lists.has(grid) || (mainTabs.includes(tabSignature(tablist)) &&
+          (grid.getAttribute('aria-label') === 'Chats' || scope.getAttribute('aria-label') === 'Chats')))) return null;
       recognized.add(grid);
       if (!lists.has(grid)) lists.set(grid, []);
       const list = grid.closest('[role=tabpanel]') || grid;
-      const blocks = tablists.filter(node => tabSignature(node) === tabSignature(tablist)).map(node => {
+      const blocks = main.filter(node => tabSignature(node) === tabSignature(tablist)).map(node => {
         let block = node;
         if (list) while (block.parentElement && !block.parentElement.contains(list)) block = block.parentElement;
         else block = node.parentElement;
         // Never collapse anything that also holds the search box or the header.
-        return block.querySelector('[role=combobox],input,h1,h2,button:not([role=tab]),[role=button]') ||
+        return [...block.querySelectorAll('[role=combobox],input,h1,h2,button,[role=button]')].some(control => !control.closest('[role=tablist]')) ||
           [...block.querySelectorAll('[role=tablist]')].some(other => !tablists.includes(other)) ? node : block;
       });
       const triggers = [...scope.querySelectorAll('[role=button][aria-haspopup=menu],button[aria-haspopup=menu]')].filter(node =>
