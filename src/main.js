@@ -130,7 +130,11 @@ const retryKey = item => `${item.account}|${item.id}`;
     if (known) { if (!item.senderId && known.senderId) item.senderId = known.senderId; if (!item.sentAt && known.sentAt) item.sentAt = known.sentAt; }
     return item;
   };
-  const adapter = installMessageAdapter(() => config, item => accept(enrich(item)), count, id => bridge?.inspect(id));
+  const adapter = installMessageAdapter(() => config, item => {
+    const accepted = accept(enrich(item));
+    if (accepted && !item.removed && item.text) bridge?.note(item.id, item.text);
+    return accepted;
+  }, count, id => bridge?.inspect(id));
   // Messenger can deliver decrypted messages before the settings arrive; hold a
   // bounded number until then instead of dropping them.
   let early = [];

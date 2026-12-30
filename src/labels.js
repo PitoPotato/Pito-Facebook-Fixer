@@ -762,8 +762,17 @@ import { LANGUAGE_CODES } from './shared.js';
   function start() {
     if (!observer) {
       observer = new MutationObserver(records => {
+        // A pass is already on its way and will see these changes too.
+        if (scanTimer) return;
+        const checked = new Set();
         for (const record of records) {
           const node = record.target instanceof Element ? record.target : record.target.parentElement;
+          // One commit reports the same element many times; without new or
+          // removed nodes a second look at it gives the same answer.
+          if (!record.addedNodes.length && !record.removedNodes.length) {
+            if (checked.has(node)) continue;
+            checked.add(node);
+          }
           // Our own nodes, feed posts and open conversations never hold a
           // chat list; the busy rest of Facebook does not start a pass.
           if (!node || node.closest(QUIET)) continue;

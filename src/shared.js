@@ -51,7 +51,13 @@ export function canonicalMessageId(value) {
   const sequence = typeof value === "string" && value.match(/^(?:\d+@msgr\.)?(\d{16,})$/)?.[1];
   return sequence ? `msgr.${sequence}` : value;
 }
+// The answer cannot change within one task, and a burst of rows asks for each row.
+let accountNow;
 export function accountId() {
+  if (accountNow === undefined) { accountNow = readAccountId(); queueMicrotask(() => { accountNow = undefined; }); }
+  return accountNow;
+}
+function readAccountId() {
   try {
     const cookie = document.cookie.match(/(?:^|;\s*)c_user=(\d+)/)?.[1];
     if (cookie) return cookie;

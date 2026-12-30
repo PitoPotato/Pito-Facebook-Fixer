@@ -77,6 +77,7 @@ try{
   await ui.goto(`chrome-extension://${new URL(worker.url()).hostname}/options.html`);
   const rpc=m=>ui.evaluate(async m=>{const r=await chrome.runtime.sendMessage(m);if(!r?.ok)throw Error(r?.error);return r;},m);
   assert.equal((await rpc({type:'status'})).settings.unreadDivider,true,'The unread line is on by default');
+  await rpc({type:'save',settings:{bridgeCapture:false}}); // this suite counts the reads the unread line makes; saving has its own suites
   const page=await context.newPage();await page.goto('https://www.facebook.com/messages/');
   await sleep(1200); // the chat list is showing; read positions are remembered meanwhile
   const dividerBefore=()=>page.evaluate(()=>{const d=document.querySelector('.pff-unread-divider');return d?d.parentElement.querySelector('[data-message-id]')?.dataset.messageId:null;});
@@ -206,14 +207,14 @@ try{
   await sleep(300); // a read already under way may finish
   const hiddenReads=await page.evaluate(()=>({...fb.reads}));
   await sleep(3500);
-  assert.equal(await page.evaluate(()=>fb.reads.first),hiddenReads.first); // saving reads the table on its own slow timer
+  assert.deepEqual(await page.evaluate(()=>fb.reads),hiddenReads);
   await page.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
   await rpc({type:'save',settings:{unreadDivider:false}});
   await until(async()=>await page.locator('.pff-unread-divider,.pff-unread-jump').count()===0,'Turning the setting off did not remove the line');
   report.switchOff=true;
   const disabledReads=await page.evaluate(()=>({...fb.reads}));
   await sleep(3500);
-  assert.equal(await page.evaluate(()=>fb.reads.first),disabledReads.first);
+  assert.deepEqual(await page.evaluate(()=>fb.reads),disabledReads);
   assert.equal(disabledReads.materialized,0,'The divider materialized a whole store query');
 
   await rpc({type:'save',settings:{unreadDivider:true}});

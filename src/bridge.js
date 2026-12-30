@@ -406,6 +406,8 @@ export function installBridgeAdapter(config, emit, count) {
   return { state, details, inspect,
     // Everything loaded is offered again, for example after saving is switched on.
     rescan() { swept.clear(); scheduleSweep(0); },
+    // Already read from the page: the sweep need not report it again.
+    note(id, text) { if (swept.get(id)?.text !== text) sweptMark(id, undefined, text); },
     forget(id) { swept.delete(id); },
     stop() { closed = true; clearTimeout(sweepTimer); clearInterval(fallback); document.removeEventListener("visibilitychange", onVisible); } };
 }
