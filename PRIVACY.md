@@ -1,0 +1,7 @@
+# Privacy policy
+
+PitoFacebookFixer runs on supported Facebook and Messenger pages in Chrome and Edge. Message saving is on by default. It saves messages it observes in an open tab, including ordinary messages that have never been recalled. Depending on your settings and what the page makes available, the archive can include text, sender and reply details, timestamps, previous edits, photos, voice notes, stickers, GIFs, files and optional videos. When Facebook recalls a message, the extension can show its saved copy.
+
+Messages and files stay in this browser profile. The extension has no backend, analytics, or cloud sync. It can download media for observed messages from Facebook’s media servers. It reads the signed-in account ID to separate archives, labels, and folders by account. It does not store login cookies or passwords. Chat labels and folders can retain the names and links of filed chats on supported layouts.
+
+You can turn off message saving, change retention limits, remove saved files, or clear the whole archive in Settings. Turning off saving stops new captures. Use Clear archive to delete existing copies. Password lock is optional and encrypts message content and files at rest. Record IDs, timestamps, file types and sizes remain readable. Encrypted backups are downloaded only when you request them and can include your archived messages, labels and folders. Removing the extension deletes its local data from that browser profile. The extension is unavailable in private browsing.

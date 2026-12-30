@@ -17,7 +17,7 @@
   },
   "navLabel": {
     "en": "Extension settings",
-    "vi": "Cài đặt extension"
+    "vi": "Cài đặt tiện ích"
   },
   "overview": {
     "en": "Overview",
@@ -148,12 +148,12 @@
     "vi": "Giữ trang ổn định trước một số điều hướng tự động của Facebook."
   },
   "capture": {
-    "en": "Save and restore recalled messages",
-    "vi": "Lưu và hiện tin thu hồi"
+    "en": "Save messages on this device",
+    "vi": "Lưu tin nhắn trên thiết bị này"
   },
   "captureHelp": {
-    "en": "Save text, emoji, photos, voice notes and optional files. Restore them inside the Facebook message bubble.",
-    "vi": "Lưu chữ, emoji, ảnh, tin nhắn thoại và tệp tùy chọn. Hiển thị lại ngay trong bong bóng tin nhắn Facebook."
+    "en": "Saves ordinary messages, including photos and voice notes, in this browser. If someone unsends a saved message, its copy can appear in the original bubble.",
+    "vi": "Lưu cả tin nhắn chưa thu hồi, kể cả ảnh và tin nhắn thoại, trong trình duyệt này. Nếu ai đó thu hồi tin đã lưu, bản sao có thể hiện lại trong khung tin nhắn gốc."
   },
   "story": {
     "en": "Hide story views",
@@ -196,8 +196,8 @@
     "vi": "Giới hạn kho"
   },
   "oldFirst": {
-    "en": "Recalled messages go last",
-    "vi": "Tin thu hồi được dọn sau cùng"
+    "en": "Ordinary messages are removed first",
+    "vi": "Tin nhắn thường được dọn trước"
   },
   "retentionIntro": {
     "en": "Age starts when the extension first saves a message. A recalled message counts from its recall. Set 0 days to disable age-based cleanup.",
@@ -245,7 +245,7 @@
   },
   "voiceRetention": {
     "en": "Voice retention",
-    "vi": "Thời hạn voice"
+    "vi": "Thời gian lưu tin nhắn thoại"
   },
   "mediaRetentionHelp": {
     "en": "0 = use message retention. Expired files are removed while text and other file types stay. Cleaned files are not automatically downloaded again for the same message.",
@@ -280,12 +280,12 @@
     "vi": "Giữ tab Facebook luôn hoạt động"
   },
   "keepTabHelp": {
-    "en": "Ask Chrome not to unload open Facebook and Messenger tabs to save memory. An unloaded tab saves nothing. Uses more memory.",
-    "vi": "Yêu cầu Chrome không tạm ngưng các tab Facebook, Messenger đang mở để tiết kiệm bộ nhớ. Tab bị tạm ngưng không lưu được gì. Tốn thêm bộ nhớ."
+    "en": "Ask the browser to keep open Facebook and Messenger tabs loaded. Keeping tabs loaded uses more memory and lets message saving continue.",
+    "vi": "Yêu cầu trình duyệt giữ các thẻ Facebook và Messenger đang mở. Các thẻ này dùng thêm bộ nhớ nhưng vẫn có thể tiếp tục lưu tin nhắn."
   },
   "autoVoice": {
     "en": "Download voice notes automatically",
-    "vi": "Tự tải voice để lưu"
+    "vi": "Tự động tải tin nhắn thoại"
   },
   "autoVoiceHelp": {
     "en": "Try to save visible voice notes without playing them. Notes recalled before the download finishes may still be lost.",
@@ -313,7 +313,7 @@
   },
   "cleanVoice": {
     "en": "Clean up voice notes",
-    "vi": "Dọn riêng voice"
+    "vi": "Dọn tin nhắn thoại đã lưu"
   },
   "deleteSummary": {
     "en": "Remove all saved text and files",
@@ -344,12 +344,12 @@
     "vi": "Làm mới"
   },
   "searchLabel": {
-    "en": "Search all saved messages",
-    "vi": "Tìm trong toàn bộ bản lưu"
+    "en": "Search saved messages in this view",
+    "vi": "Tìm tin nhắn trong mục đang xem"
   },
   "searchPlaceholder": {
-    "en": "Search all saved messages…",
-    "vi": "Tìm trong toàn bộ bản lưu…"
+    "en": "Search saved messages in this view…",
+    "vi": "Tìm tin nhắn trong mục đang xem…"
   },
   "pageSize": {
     "en": "30 messages / page",
@@ -468,8 +468,8 @@
     "vi": "Giảm gián đoạn khi dùng Facebook"
   },
   "popupCapture": {
-    "en": "Save recalled messages",
-    "vi": "Lưu tin thu hồi"
+    "en": "Save messages on this device",
+    "vi": "Lưu tin nhắn trên máy"
   },
   "popupLabels": {
     "en": "Chat labels & folders",
@@ -480,8 +480,8 @@
     "vi": "Lọc và gom đoạn chat trong Messenger"
   },
   "popupCaptureHelp": {
-    "en": "Text, emoji, photos and voice notes",
-    "vi": "Văn bản, emoji, ảnh và voice"
+    "en": "Keeps a copy before messages are recalled",
+    "vi": "Giữ bản sao trước khi tin nhắn bị thu hồi"
   },
   "recalledCount": {
     "en": "recalled messages",
@@ -718,5 +718,33 @@
   "foldersAdd": {
     "en": "Add folder",
     "vi": "Thêm thư mục"
+  },
+  "archiveResults": {
+    "en": "Archive results",
+    "vi": "Kết quả lưu trữ"
+  },
+  "archiveSearchLocked": {
+    "en": "Search is unavailable while the archive is locked.",
+    "vi": "Không thể tìm kiếm khi kho lưu trữ bị khóa."
+  },
+  "unlockArchive": {
+    "en": "Unlock archive",
+    "vi": "Mở khóa kho lưu trữ"
+  },
+  "labelAccount": {
+    "en": "Facebook account",
+    "vi": "Tài khoản Facebook"
+  },
+  "cleanupConfirmTitle": {
+    "en": "Allow cleanup of recalled messages?",
+    "vi": "Cho phép dọn tin nhắn đã thu hồi?"
+  },
+  "cleanupConfirmHelp": {
+    "en": "Your current limits may permanently delete recalled messages.",
+    "vi": "Giới hạn hiện tại có thể làm tin nhắn đã thu hồi bị xóa vĩnh viễn."
+  },
+  "allowCleanup": {
+    "en": "Allow cleanup",
+    "vi": "Cho phép dọn"
   }
 }

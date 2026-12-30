@@ -31,7 +31,7 @@ Unit tests in `tests/unit/` run on Node's test runner with fake IndexedDB. They 
 npm run verify
 ```
 
-Suites in `tests/browser/` load the built extension into a fresh Chromium profile and replace Facebook with fixtures through HTTP routing and synthetic cookies. `verify` runs the unit tests, the build, 5 integration rounds (alternating Chromium 141 and Chrome for Testing 156 when the latter exists at `test-results/browser-current/chrome-win64/chrome.exe`) and every browser suite. `PFF_TEST_BROWSER` selects a binary for a single suite. Results go to `test-results/verification.json`, always kept apart from live QA.
+Suites in `tests/browser/` load the built extension into a fresh Chromium profile and replace Facebook with fixtures through HTTP routing and synthetic cookies. `verify` runs the unit tests, the build, 5 integration rounds (alternating Chromium 141 and Chrome for Testing 156 when the latter exists at `test-results/browser-current/chrome-win64/chrome.exe`) and the browser suites listed in the verification script. `PFF_TEST_BROWSER` selects a binary for a single suite. Results go to `test-results/verification.json`, always kept apart from live QA.
 
 Each integration round (`integration.mjs`) checks that:
 

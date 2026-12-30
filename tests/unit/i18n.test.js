@@ -54,3 +54,19 @@ test('every error code raised in the source has a translation in both languages'
     for(const [,key] of code.matchAll(/['"`](err[A-Z]\w+)['"`]/g))assert.ok(catalog[key]?.en&&catalog[key]?.vi,`${file}: ${key} has no translation`);
   }
 });
+
+test('browser metadata has an English default and local descriptions without the old recall-only claim',async()=>{
+  const manifest=JSON.parse(await readFile('extension/manifest.json','utf8'));
+  assert.equal(manifest.default_locale,'en');
+  assert.equal(manifest.incognito,'not_allowed');
+  assert.equal(manifest.description,'__MSG_extensionDescription__');
+  assert.ok(manifest.short_name);
+  for(const code of LANGUAGE_CODES){
+    const catalog=JSON.parse(await readFile(`extension/_locales/${code==='zh'?'zh_CN':code==='pt'?'pt_BR':code}/messages.json`,'utf8'));
+    assert.ok(catalog.extensionDescription.message.length<=132,code);
+  }
+  const catalog=JSON.parse(await readFile('src/locales/static.json','utf8'));
+  assert.equal(catalog.capture.en,'Save messages on this device');
+  assert.equal(catalog.popupCapture.en,catalog.capture.en);
+  assert.match(EXTRA_LANGUAGES.pt.purgeDone,/Total de/);
+});

@@ -25,7 +25,13 @@ export function threadIdFromHref(href, origin) {
     return id && THREAD.test(id) ? id : null;
   } catch { return null; }
 }
-export const cleanName = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, MAX_NAME) : '';
+const graphemes = new Intl.Segmenter();
+export function cleanName(value) {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/[\x00-\x1f\x7f]/g, '').trim();
+  for (const {index, segment} of graphemes.segment(text)) if (index + segment.length > MAX_NAME) return text.slice(0, index);
+  return text;
+}
 // An icon is a short piece of text, normally one emoji (which can be several
 // code units long). Anything else falls back to the folder icon.
 export function cleanIcon(value) {
@@ -75,51 +81,64 @@ function normalizeMap(value, known) {
 // A chat's display name is kept only while it has a label or a folder, so a
 // filed chat that Messenger has not loaded yet can still be listed by name.
 // It is the name shown in the chat list, never message text.
-function normalizeNames(value, threads, folderOf) {
+function normalizeNames(value, threads, folderOf, clean = cleanName) {
   const out = {};
   for (const account of new Set([...Object.keys(threads), ...Object.keys(folderOf)])) {
     const map = value?.[account];
     if (!map || typeof map !== 'object') continue;
     const names = {};
     for (const thread of Object.keys({ ...threads[account], ...folderOf[account] })) {
-      const name = cleanName(map[thread]);
-      if (name) names[thread] = name;
+      const name = clean(map[thread], thread);
+      if (name) Object.defineProperty(names, thread, {value: name, enumerable: true, writable: true, configurable: true});
     }
     if (Object.keys(names).length) out[account] = names;
   }
   return out;
 }
+function cleanRoute(value, thread) {
+  return typeof value === 'string' && /^\/(?:messages\/(?:e2ee\/)?)?t\/[\w.-]+\/?$/.test(value) &&
+    threadIdFromHref(value, 'https://www.facebook.com') === thread ? value : '';
+}
 export function normalizeLabels(value) {
   const categories = normalizeCategories(value?.categories), folders = normalizeFolders(value?.folders);
   const threads = normalizeMap(value?.threads, new Set(categories.map(item => item.id)));
   const folderOf = normalizeMap(value?.folderOf, new Set(folders.map(item => item.id)));
-  return { version: 2, categories, folders, threads, folderOf, names: normalizeNames(value?.names, threads, folderOf) };
+  return { version: 2, categories, folders, threads, folderOf,
+    nextCategory: nextIndex(categories, 'c', value?.nextCategory), nextFolder: nextIndex(folders, 'f', value?.nextFolder),
+    names: normalizeNames(value?.names, threads, folderOf),
+    routes: normalizeNames(value?.routes, threads, folderOf, cleanRoute) };
 }
 // Remembers the names of filed chats as they appear in the list. Returns the
 // object it was given when nothing changed, so the caller can skip a write.
-export function rememberNames(data, account, names) {
+export function rememberNames(data, account, names, routes) {
   const labels = normalizeLabels(data);
   if (!ACCOUNT.test(account || '') || !names || typeof names !== 'object') throw Error('errInvalidRequest');
-  const mine = { ...(labels.names[account] || {}) };
-  let changed = false;
-  for (const [thread, value] of Object.entries(names).slice(0, 200)) {
-    const name = cleanName(value);
-    if (!THREAD.test(thread) || !name || mine[thread] === name) continue;
-    mine[thread] = name; changed = true;
-  }
-  if (!changed) return data;
-  const next = normalizeLabels({ ...labels, names: { ...labels.names, [account]: mine } });
-  return JSON.stringify(next.names) === JSON.stringify(labels.names) ? data : next;
+  const update = (field, entries, clean) => {
+    const mine = {...labels[field][account]};
+    for (const [thread, value] of Object.entries(entries || {}).slice(0, 200)) {
+      if (!Object.hasOwn(labels.threads[account] || {}, thread) && !Object.hasOwn(labels.folderOf[account] || {}, thread)) continue;
+      const text = clean(value, thread);
+      if (text) Object.defineProperty(mine, thread, {value: text, enumerable: true, writable: true, configurable: true});
+    }
+    return Object.keys(mine).length ? {...labels[field], [account]: mine} : labels[field];
+  };
+  const next = {...labels, names: update('names', names, cleanName), routes: update('routes', routes, cleanRoute)};
+  return JSON.stringify(next.names) === JSON.stringify(labels.names) &&
+    JSON.stringify(next.routes) === JSON.stringify(labels.routes) ? data : next;
 }
 // What a Facebook tab needs: the lists, and one account's assignments.
 export const labelsForAccount = (labels, account) => ({ categories: labels.categories, folders: labels.folders,
-  threads: labels.threads[account] || {}, folderOf: labels.folderOf[account] || {}, names: labels.names?.[account] || {} });
+  threads: labels.threads[account] || {}, folderOf: labels.folderOf[account] || {}, names: labels.names?.[account] || {}, routes: labels.routes?.[account] || {} });
 
 function assignIn(labels, field, list, account, thread, id) {
   if (!ACCOUNT.test(account || '') || !THREAD.test(thread || '')) throw Error('errInvalidRequest');
   const map = { ...(labels[field][account] || {}) };
   delete map[thread]; // re-adding moves it to the newest position
-  if (id && list.some(item => item.id === id)) map[thread] = id;
+  if (id && list.some(item => item.id === id)) {
+    if (!Object.hasOwn(labels[field], account) && Object.keys(labels[field]).length >= MAX_ACCOUNTS ||
+        !Object.hasOwn(labels[field][account] || {}, thread) && Object.keys(map).length >= MAX_THREADS) throw Error('errAssignmentLimit');
+    Object.defineProperty(map, thread, {value: id, enumerable: true, writable: true, configurable: true});
+  }
   const all = { ...labels[field] };
   if (Object.keys(map).length) all[account] = map; else delete all[account];
   return normalizeLabels({ ...labels, [field]: all });
@@ -139,6 +158,10 @@ export function replaceCategories(data, categories) {
 export function replaceFolders(data, folders) {
   return normalizeLabels({ ...normalizeLabels(data), folders: normalizeFolders(folders) });
 }
+function nextIndex(items, prefix, saved) {
+  const indices = items.map(item => item.id.match(new RegExp('^' + prefix + '([1-9]\\d{0,9})$'))?.[1] || 0);
+  return Math.max(Number.isSafeInteger(saved) && saved > 0 ? saved : 1, ...indices.map(index => Number(index) + 1));
+}
 export function newId(items, prefix = 'c') {
   for (let index = 1; ; index++) { const id = `${prefix}${index}`; if (!items.some(item => item.id === id)) return id; }
 }
@@ -148,16 +171,16 @@ export function createCategory(data, name, color) {
   if (!clean) throw Error('errInvalidRequest');
   if (labels.categories.length >= MAX_CATEGORIES) throw Error('errLabelLimit');
   const used = new Set(labels.categories.map(item => item.color));
-  const id = newId(labels.categories, 'c');
-  return { id, labels: replaceCategories(labels, [...labels.categories, { id, name: clean,
+  const id = 'c' + labels.nextCategory;
+  return { id, labels: replaceCategories({...labels, nextCategory: labels.nextCategory + 1}, [...labels.categories, { id, name: clean,
     color: COLOR.test(color || '') ? color : COLORS.find(item => !used.has(item)) || COLORS[labels.categories.length % COLORS.length] }]) };
 }
 export function createFolder(data, name, icon) {
   const labels = normalizeLabels(data), clean = cleanName(name);
   if (!clean) throw Error('errInvalidRequest');
   if (labels.folders.length >= MAX_FOLDERS) throw Error('errFolderLimit');
-  const id = newId(labels.folders, 'f');
-  return { id, labels: replaceFolders(labels, [...labels.folders, { id, name: clean, icon: cleanIcon(icon) }]) };
+  const id = 'f' + labels.nextFolder;
+  return { id, labels: replaceFolders({...labels, nextFolder: labels.nextFolder + 1}, [...labels.folders, { id, name: clean, icon: cleanIcon(icon) }]) };
 }
 export function updateFolder(data, id, change = {}) {
   const labels = normalizeLabels(data);
@@ -189,7 +212,13 @@ export function mergeLabels(data, incoming) {
     let found = name && labels.categories.find(entry => key(entry.name) === key(name));
     if (!found && !name) found = labels.categories.find(entry => entry.id === item.id && !entry.name);
     if (found) { categoryIds.set(item.id, found.id); continue; }
-    if (!name || labels.categories.length >= MAX_CATEGORIES) continue;
+    if (labels.categories.length >= MAX_CATEGORIES) continue;
+    if (!name) {
+      if (!labels.categories.some(entry => entry.id === item.id)) {
+        labels = replaceCategories(labels, [...labels.categories, item]); categoryIds.set(item.id, item.id);
+      }
+      continue;
+    }
     const out = createCategory(labels, name, item.color); labels = out.labels; categoryIds.set(item.id, out.id);
   }
   for (const item of from.folders) {
@@ -203,7 +232,15 @@ export function mergeLabels(data, incoming) {
     const all = { ...labels[field] };
     for (const [account, map] of Object.entries(from[field])) {
       const mine = { ...(all[account] || {}) };
-      for (const [thread, id] of Object.entries(map)) if (!mine[thread] && ids.has(id)) { mine[thread] = ids.get(id); chats++; }
+      if (!Object.hasOwn(all, account) && Object.keys(all).length >= MAX_ACCOUNTS) continue;
+      let count = Object.keys(mine).length;
+      for (const [thread, id] of Object.entries(map)) {
+        if (count >= MAX_THREADS) break;
+        if (!Object.hasOwn(mine, thread) && ids.has(id)) {
+          Object.defineProperty(mine, thread, {value: ids.get(id), enumerable: true, writable: true, configurable: true});
+          count++; chats++;
+        }
+      }
       if (Object.keys(mine).length) all[account] = mine;
     }
     labels = normalizeLabels({ ...labels, [field]: all });
@@ -211,6 +248,65 @@ export function mergeLabels(data, incoming) {
   fill('threads', categoryIds); fill('folderOf', folderIds);
   const names = { ...labels.names };
   for (const [account, map] of Object.entries(from.names)) names[account] = { ...map, ...(names[account] || {}) };
-  labels = normalizeLabels({ ...labels, names });
+  const routes = { ...labels.routes };
+  for (const [account, map] of Object.entries(from.routes)) routes[account] = { ...map, ...(routes[account] || {}) };
+  labels = normalizeLabels({ ...labels, names, routes });
   return { labels, chats };
+}
+
+// v3 stores one independent label list per account. A v2 list without any
+// assignments has no account ID, so the first account to connect claims it.
+function isolate(labels, account) {
+  return normalizeLabels({categories: labels.categories, folders: labels.folders,
+    nextCategory: labels.nextCategory, nextFolder: labels.nextFolder,
+    ...Object.fromEntries(['threads', 'folderOf', 'names', 'routes'].map(field => [field, {[account]: labels[field]?.[account]}]))});
+}
+export function normalizeLabelStore(value) {
+  const accounts = {};
+  if (value?.version === 3) {
+    for (const [id, data] of Object.entries(value.accounts || {})) if (ACCOUNT.test(id)) accounts[id] = isolate(data, id);
+    return {version: 3, accounts, unclaimed: normalizeLabels(value.unclaimed)};
+  }
+  const legacy = normalizeLabels(value);
+  for (const id of new Set([...Object.keys(legacy.threads), ...Object.keys(legacy.folderOf)])) accounts[id] = isolate(legacy, id);
+  return {version: 3, accounts, unclaimed: Object.keys(accounts).length ? normalizeLabels() : legacy};
+}
+export function changeLabelAccount(store, account, change) {
+  if (account == null) {
+    const ids = Object.keys(store.accounts);
+    if (ids.length > 1) throw Error('errInvalidRequest');
+    if (!ids.length) return {...store, unclaimed: change(store.unclaimed)};
+    account = ids[0];
+  }
+  const existing = store.accounts[account];
+  if (!existing && Object.keys(store.accounts).length >= MAX_ACCOUNTS) throw Error('errAssignmentLimit');
+  const next = change(existing || store.unclaimed);
+  if (existing && next === existing) return store;
+  return {...store, accounts: {...store.accounts, [account]: next}, unclaimed: existing ? store.unclaimed : normalizeLabels()};
+}
+export function mergeLabelStores(store, incoming) {
+  const from = normalizeLabelStore(incoming);
+  let chats = 0;
+  for (const [account, data] of Object.entries(from.accounts)) {
+    if (!store.accounts[account] && Object.keys(store.accounts).length >= MAX_ACCOUNTS) continue;
+    store = changeLabelAccount(store, account, current => {
+      const result = mergeLabels(current, data); chats += result.chats; return result.labels;
+    });
+  }
+  return {labels: {...store, unclaimed: mergeLabels(store.unclaimed, from.unclaimed).labels}, chats};
+}
+export function editLabelList(data, kind, {op, id, field, value}) {
+  const list = data[kind], index = list.findIndex(item => item.id === id);
+  if (index < 0) throw Error('errInvalidRequest');
+  const items = [...list];
+  if (op === 'delete') items.splice(index, 1);
+  else if (op === 'up') {
+    if (index) [items[index - 1], items[index]] = [items[index], items[index - 1]];
+  } else if (op === 'field' && (field === 'name' || field === (kind === 'folders' ? 'icon' : 'color')) && typeof value === 'string') {
+    const item = {...items[index], [field]: value};
+    const normalized = (kind === 'folders' ? normalizeFolders : normalizeCategories)([item])[0];
+    if (!normalized) throw Error('errInvalidRequest');
+    items[index] = normalized;
+  } else throw Error('errInvalidRequest');
+  return (kind === 'folders' ? replaceFolders : replaceCategories)(data, items);
 }
