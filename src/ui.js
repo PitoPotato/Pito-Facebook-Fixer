@@ -26,11 +26,17 @@ paintIcons();
 const t=(key,params={})=>tr(key,language,params),locale=()=>localeFor(language);
 function renderFeedback(){const {key,state,params}=lastFeedback;$('feedback').textContent=t(key,{...params,...(params.error?{error:localizeError(params.error,language)}:{})});$('feedback').dataset.state=state;}
 function feedback(key,state='saved',params={}){lastFeedback={key,state,params};renderFeedback();}
+// The full stop that ends a page title carries the accent colour.
+function accentStop(title){
+ const text=title.textContent,stop=text.match(/[.?!。？！]$/)?.[0];if(!stop)return;
+ title.replaceChildren(text.slice(0,-1),Object.assign(document.createElement('em'),{textContent:stop}));
+}
 function applyLanguage(){
  language=config?.language||'en';document.documentElement.lang=language;
  for(const node of document.querySelectorAll('[data-i18n]')){if(staticMessages[node.dataset.i18n])node.textContent=staticText(node.dataset.i18n);}
  for(const attribute of ['aria-label','placeholder','title'])for(const node of document.querySelectorAll(`[data-i18n-${attribute}]`)){const entry=staticMessages[node.getAttribute(`data-i18n-${attribute}`)];if(entry)node.setAttribute(attribute,staticText(node.getAttribute(`data-i18n-${attribute}`)));}
  if($('languageButton')){$('languageCode').textContent=language.toUpperCase();$('languageButton').title=t('languageSwitch');$('languageSelect').setAttribute('aria-label',t('languageSwitch'));$('languageSelect').value=language;}
+ for(const title of document.querySelectorAll('h1'))accentStop(title);
  renderFeedback();updatePageTitle();updateLimitsState();renderTab();
  if(archiveLoaded)localizeArchive();
  updateSearchScope();
@@ -205,7 +211,7 @@ function renderArchive(){
  for(const dispose of mediaDisposers)dispose();mediaDisposers=[];archiveViews=[];$('archiveRows').replaceChildren();
  if(!archiveRows.length)emptyArchive();
  for(const row of archiveRows){
-  const article=document.createElement('article');article.className='archive-row';
+  const article=document.createElement('article');article.className='archive-row';article.dataset.recalled=String(!!row.removedAt);
   const header=document.createElement('header'),icon=document.createElement('i'),time=document.createElement('time');icon.dataset.lucide='clock-3';time.dateTime=new Date(row.removedAt||row.capturedAt).toISOString();time.textContent=stamp(row);header.append(icon,time);article.append(header);
   const sender=document.createElement('p');sender.className='archive-meta';sender.textContent=senderLine(row);sender.hidden=!sender.textContent;article.append(sender);
   const reply=document.createElement('p');reply.className='archive-reply';reply.textContent=row.replyText?t('replyLine',{text:row.replyText}):'';reply.hidden=!row.replyText;article.append(reply);
@@ -269,7 +275,7 @@ $('refreshArchive')?.addEventListener('click',safely(()=>loadArchive()));$('next
 $('archiveState')?.addEventListener('change',safely(()=>{archiveState=$('archiveState').value;updateSearchScope();return loadArchive();}));
 $('archiveSearch')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(safely(()=>{archiveQuery=$('archiveSearch').value.trim();return loadArchive();}),250);});
 function pageKey(){return ['overview','labels','storage','archive','backup','diagnostics'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';}
-function updatePageTitle(){if(popup)return;const name=staticText(pageKey());$('currentPage').textContent=name;document.title=`${name} · PitoFacebookFixer`;}
+function updatePageTitle(){if(popup)return;const name=staticText(pageKey());document.title=`${name} · PitoFacebookFixer`;}
 function navigate(){
  if(popup)return;const key=pageKey();
  for(const page of document.querySelectorAll('[data-page]'))page.hidden=page.dataset.page!==key;

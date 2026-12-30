@@ -187,7 +187,7 @@ try{
   await until(async()=> (await rpc({type:'labels',account:'10001'})).labels.categories.some(item=>item.name==='Second draft'),'second settings edit');
   assert.equal((await rpc({type:'labels',account:'10001'})).labels.categories[0].name,'First draft');
   await ui.setViewportSize({width:320,height:700});
-  assert.ok(await nameField(ui,'c1').evaluate(input=>input.clientWidth>=140),'narrow names retain a usable input');
+  await until(()=>nameField(ui,'c1').evaluate(input=>input.clientWidth>=140),'narrow names retain a usable input');
   await peer.close();
 
   // An existing native menu and foreign controls never receive our actions.
