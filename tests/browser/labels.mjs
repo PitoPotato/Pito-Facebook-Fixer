@@ -178,6 +178,8 @@ try{
   const nameField=(view,id)=>view.locator(`#labelList [data-id=${id}] [data-field=name]`);
   await nameField(ui,'c1').fill('First draft');
   await nameField(peer,'c3').fill('Second draft');
+  await ui.evaluate(()=>document.activeElement.dispatchEvent(new FocusEvent('focusout',{bubbles:true})));await sleep(150);
+  assert.equal(await nameField(ui,'c1').inputValue(),'First draft','switching window erased an unsaved name');
   await nameField(ui,'c1').press('Enter');
   await until(async()=> (await rpc({type:'labels',account:'10001'})).labels.categories[0].name==='First draft','first settings edit');
   assert.equal(await nameField(peer,'c3').inputValue(),'Second draft');

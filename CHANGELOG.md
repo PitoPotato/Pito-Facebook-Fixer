@@ -4,6 +4,33 @@ All notable changes to PitoFacebookFixer. Test evidence for each release is in [
 
 To update: replace the files in the folder the extension is loaded from (`dist` after `npm run build`), press **Reload** on the extension card in `chrome://extensions` or `edge://extensions`, check the version number, then reload every Facebook and Messenger tab. Old scripts keep running in tabs that were not reloaded. Do not remove the extension if you want to keep the archive and settings.
 
+## Unreleased: reliability and polish for a public release
+
+**Saving and recalls**
+- A recalled message is restored only when the extension can prove which message it was. Reused rows, late replies and account switches no longer put text in the wrong bubble.
+- Bursts of thousands of messages are queued instead of partly lost, and a slow background worker is retried.
+- Photo and file downloads no longer hold up saving text.
+- After the extension is reloaded or updated, an old tab takes its restored text down instead of keeping it without protection.
+
+**Archive**
+- Fixed: a locked archive showing the wrong state, messages returning after an import that followed "clear", album files lost during cleanup, and "storage full" shown while there was still room.
+- An imported backup that knows about a recall marks the local copy as recalled.
+
+**Chat popups and the unread line**
+- Fixed: on Facebook's current pages, clicking into a chat popup that opened by itself did not mark it as read. Popups that open by themselves still stay unread and do not take the caret.
+- The unread line survives reused rows, account switches and a background tab.
+
+**Labels and folders**
+- Labels are kept per Facebook account. Labels made before this version go to the first account that connects.
+- Messenger's own tab row is recognised in any language, and its other controls are never hidden.
+
+**Settings, popup and package**
+- Clearer wording and dialogs, narrow windows and high contrast, faster progress display for large exports, and photos of ordinary messages are no longer described as recalled.
+- New [PRIVACY.md](PRIVACY.md). The extension is not available in Incognito, so private chats are not saved.
+- Packages are built from a clean folder and are the same for the same source.
+
+Tests: `capture-regressions.mjs` and `ui-regressions.mjs` are new; `npm run verify` includes them.
+
 ## 0.8.1: twelve interface languages
 
 - **English stays the default**, and the interface can now be switched to **Vietnamese, Spanish, Portuguese (Brazil), French, German, Indonesian, Thai, Simplified Chinese, Japanese, Korean or Russian**. The EN/VI button in the popup and Settings is now a language menu showing each language by its own name.

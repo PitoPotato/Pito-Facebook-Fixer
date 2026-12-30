@@ -2,6 +2,16 @@
 
 Evidence for each release, newest first. "Synthetic" means fixtures in a separate Chromium profile with HTTP blocked; "real Facebook" means a dedicated test account in a separate profile, following [testing.md](testing.md). Test file names below use the current layout (`tests/unit/`, `tests/browser/`, `tests/perf/`); reports and screenshots are under `test-results/`, which is not in git.
 
+## Unreleased: reliability and polish for a public release
+
+30 December 2026. Synthetic and **real Facebook** (two test accounts, marked test messages only).
+
+- `npm test`: **147/147 passed**. All 19 browser suites passed on the merged branch.
+- Real Facebook, chat with oneself: messages with text and with a link were saved, unsent, restored in place and restored again after a reload; nothing dropped, 0 page errors.
+- Real Facebook, message from a second account while the feed was open: the popup opened by itself, stayed unread and did not take the caret; the unread bar was placed inside the popup; a message the sender recalled was restored.
+- This run caught a bug the fixtures had hidden: clicking such a popup did not mark it as read, because Facebook's production pages expose no React keys on their elements and send the focus update with a `SetBroadcast`. Fixed, added to `popup.mjs` and checked again on real Facebook: the click marks the chat as read. Replying and opening the chat from the list also work.
+- Not tried on real Facebook this time: photos, videos, voice messages, group chats, messenger.com, labels with many chats, Edge, and a browser session of many hours.
+
 ## 0.8.1: twelve interface languages
 
 20 December 2026. Synthetic only.

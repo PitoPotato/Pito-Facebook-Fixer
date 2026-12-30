@@ -188,7 +188,9 @@ const stamp=row=>t(row.removedAt?(row.removal==='vanished'?'vanishedDetected':'r
 const bodyText=row=>row.locked?t('archiveLockedRow'):row.damaged?t('archiveDamagedRow'):row.mediaPurged?t('mediaPurged'):row.text;
 function senderLine(row){
  const date=row.sentAt?new Date(row.sentAt).toLocaleString(locale()):null;
- return row.senderName&&date?t('sentLine',{sender:row.senderName,date}):date?t('sentOnly',{date}):row.senderName||'';
+ // Messenger heads your own messages with "You sent" in the page's language, not with a name.
+ const sender=row.senderId&&row.senderId===row.account?'':row.senderName;
+ return sender&&date?t('sentLine',{sender,date}):date?t('sentOnly',{date}):sender||'';
 }
 const metadataText=row=>t('archiveMetadata',{account:row.account,thread:row.thread,truncated:row.truncated?t('truncatedSuffix'):''});
 function renderHistory(row,container){
@@ -511,7 +513,8 @@ async function saveList(kind,change){
 for(const kind of Object.keys(LISTS)){
  const list=$(LISTS[kind].list);if(!list)continue;
  list.addEventListener('input',event=>{if(['name','icon','color'].includes(event.target.dataset?.field))labelDraft=event.target;});
- list.addEventListener('focusout',event=>{if(labelDraft===event.target){labelDraft=null;setTimeout(renderLabels,0);}});
+ // Switching window or tab also sends focusout, but the field stays active and unsaved.
+ list.addEventListener('focusout',event=>{if(labelDraft===event.target&&document.activeElement!==event.target){labelDraft=null;setTimeout(renderLabels,0);}});
  list.addEventListener('change',event=>{
   const field=event.target,row=field.closest?.('.label-row');if(!row||!labelData)return;
   const key=field.dataset.field,value=key==='color'?field.value:field.value.trim();
