@@ -1,3 +1,5 @@
+import { CHANNEL } from "./shared.js";
+
 export function isComposer(element) {
   if (!(element instanceof HTMLElement)) return false;
   const editor = element.closest('[contenteditable="true"][role="textbox"],textarea');
@@ -8,6 +10,14 @@ export function isComposer(element) {
 }
 
 const EDITABLE = '[contenteditable="true"],[contenteditable=""],textarea,input:not([type]),input[type="text"],input[type="search"]';
+function threadKey(value) {
+  if (Array.isArray(value)) {
+    try { return window.require("I64").to_string(value); } catch { return null; }
+  }
+  return typeof value === "string" || typeof value === "number" ? String(value) : null;
+}
+
+const threadOf = tabType => threadKey(tabType?.threadKeyDescriptor?.threadKey);
 const COMPOSER = '[contenteditable="true"][role="textbox"],textarea';
 // The field a person types in: a chat box, but also a comment or search box.
 export function editableOf(element) {
@@ -50,15 +60,45 @@ function pointAt(root, chars) {
   return last ? [last, last.data.length] : [root, root.childNodes.length];
 }
 
+const focusChecks = [];
+let blurCheck, releaseTyping;
+function updateFocusMethods(config) {
+  const prototype = HTMLElement.prototype, focus = prototype.focus, blur = prototype.blur;
+  const methods = {
+    focus(...args) {
+      if (this instanceof HTMLElement && focusChecks.some(check => check(this))) return;
+      return Reflect.apply(focus, this, args);
+    },
+    blur(...args) {
+      if (blurCheck?.(this)) return;
+      return Reflect.apply(blur, this, args);
+    },
+  };
+  const update = () => {
+    if (config().focusGuard) {
+      if (prototype.focus === focus) prototype.focus = methods.focus;
+      if (prototype.blur === blur) prototype.blur = methods.blur;
+    } else {
+      if (prototype.focus === methods.focus) prototype.focus = focus;
+      if (prototype.blur === methods.blur) prototype.blur = blur;
+    }
+  };
+  window.addEventListener("message", event => {
+    if (event.source === window && event.origin === location.origin && event.data?.channel === CHANNEL &&
+        event.data.direction === "extension" && event.data.type === "configure") update();
+  });
+  update();
+}
+
 export function installFocusGuard(config, count) {
-  const original = HTMLElement.prototype.focus, originalBlur = HTMLElement.prototype.blur;
-  let owner = null, caret = null, touched = 0, restoring = false, lastIntent = 0, burst = { at: 0, count: 0 };
+  const original = HTMLElement.prototype.focus;
+  let owner = null, caret = null, touched = 0, restoring = false, composing = false, burst = { at: 0, count: 0 };
   // The lock lasts while the person stays in the field they chose. It ends
   // when they click elsewhere, press Tab or Escape, start typing elsewhere,
   // the field disappears, or after a long idle time.
   const IDLE_LIMIT = 10 * 60000;
-  const activeLock = () => config().focusGuard && owner?.isConnected && Date.now() - touched < IDLE_LIMIT;
-  const release = () => { owner = null; caret = null; };
+  const activeLock = () => config().focusGuard && owner?.isConnected && performance.now() - touched < IDLE_LIMIT;
+  const release = () => { owner = null; caret = null; composing = false; };
   const rememberCaret = () => {
     if (!owner?.isConnected) return;
     if (owner.matches("textarea,input")) {
@@ -68,31 +108,31 @@ export function installFocusGuard(config, count) {
     const s = document.getSelection();
     if (!s?.rangeCount || !owner.contains(s.anchorNode) || !owner.contains(s.focusNode)) return;
     const range = s.getRangeAt(0), start = textOffset(owner, range.startContainer, range.startOffset), end = textOffset(owner, range.endContainer, range.endOffset);
-    caret = { range: range.cloneRange(), start, end };
+    if (start == null || end == null) return;
+    // A selectionchange after replacing a text node can report the browser's
+    // collapsed range on the editor itself. Keep the last text position.
+    if (caret?.node && !owner.contains(caret.node) && s.anchorNode === owner) return;
+    caret = { node: s.anchorNode, start, end, backward: s.anchorNode === range.endContainer && s.anchorOffset === range.endOffset };
   };
   const take = field => {
     if (field !== owner) { owner = field; caret = null; }
-    touched = Date.now(); rememberCaret();
+    touched = performance.now(); rememberCaret();
   };
   const remember = event => { const field = editableOf(event.target); if (field) take(field); };
   const restoreCaret = () => {
     if (!caret || !owner) return;
     if (owner.matches("textarea,input")) { try { owner.setSelectionRange(caret.start, caret.end); } catch {} return; }
     const s = document.getSelection();
-    let range = caret.range;
-    if (!range || !owner.contains(range.startContainer) || !owner.contains(range.endContainer) || !range.startContainer.isConnected) {
-      if (caret.start == null) return;
-      range = document.createRange();
-      range.setStart(...pointAt(owner, caret.start)); range.setEnd(...pointAt(owner, caret.end ?? caret.start));
-    }
-    s.removeAllRanges(); s.addRange(range);
+    const start = pointAt(owner, caret.start), end = pointAt(owner, caret.end);
+    if (caret.backward) s.setBaseAndExtent(...end, ...start);
+    else s.setBaseAndExtent(...start, ...end);
   };
   // A steal is focus going, without the person asking, to another message box
   // or anywhere inside another chat window.
   const isSteal = target => target !== owner && !owner.contains(target) && (isComposer(target) || otherChatWindow(target, owner));
   const giveBack = () => {
     // Never fight the page forever: after many attempts in a second, let go.
-    const now = Date.now();
+    const now = performance.now();
     if (now - burst.at > 1000) burst = { at: now, count: 0 };
     if (++burst.count > 20) { release(); return; }
     restoring = true;
@@ -105,40 +145,38 @@ export function installFocusGuard(config, count) {
     if (!event.isTrusted) return;
     intent();
     const field = editableOf(event.target);
-    if (owner?.contains(event.target)) touched = Date.now();
+    if (owner?.contains(event.target)) touched = performance.now();
     else if (field) take(field);
     else release();
   }, true);
   document.addEventListener("keydown", event => {
     if (!event.isTrusted) return;
     intent();
-    if (["Tab", "Escape"].includes(event.key)) { release(); return; }
-    if (owner?.contains(event.target)) touched = Date.now();
+    if (!composing && !event.isComposing && ["Tab", "Escape"].includes(event.key)) { release(); return; }
+    if (owner?.contains(event.target)) touched = performance.now();
   }, true);
   document.addEventListener("input", remember, true);
-  document.addEventListener("keyup", event => { if (event.isTrusted && owner?.contains(event.target)) { touched = Date.now(); rememberCaret(); } }, true);
+  document.addEventListener("keyup", event => { if (event.isTrusted && owner?.contains(event.target)) { touched = performance.now(); rememberCaret(); } }, true);
   document.addEventListener("compositionstart", remember, true);
   document.addEventListener("compositionend", remember, true);
   document.addEventListener("select", event => { if (event.target === owner) rememberCaret(); }, true);
   document.addEventListener("selectionchange", () => { if (!restoring && document.activeElement === owner) rememberCaret(); });
-  HTMLElement.prototype.focus = function (...args) {
-    if (!restoring && activeLock() && this instanceof Element && isSteal(this)) { count("focusBlocked"); return; }
-    return Reflect.apply(original, this, args);
+  focusChecks.push(element => {
+    if (restoring || !activeLock() || !isSteal(element)) return false;
+    count("focusBlocked"); return true;
+  });
+  blurCheck = element => {
+    if (restoring || !activeLock() || element !== owner) return false;
+    count("focusBlocked"); return true;
   };
-  // Facebook can also blur the box directly when it opens another chat.
-  HTMLElement.prototype.blur = function (...args) {
-    if (!restoring && activeLock() && this === owner) { count("focusBlocked"); return; }
-    return Reflect.apply(originalBlur, this, args);
-  };
+  releaseTyping = release;
+  updateFocusMethods(config);
   document.addEventListener("focusin", event => {
     if (restoring || !activeLock()) return;
     const target = event.target;
-    if (target === owner || owner.contains(target)) { touched = Date.now(); return; }
-    // Another chat's box or window is never the person's choice while they
-    // type here; any other move is theirs only right after a key or click.
-    if (isSteal(target) || Date.now() - lastIntent > 1000) { giveBack(); return; }
-    // The person moved on to another field by a route we did not see.
-    if (editableOf(target)) release();
+    if (target === owner || owner.contains(target)) { touched = performance.now(); return; }
+    if (isSteal(target)) { giveBack(); return; }
+    release();
   }, true);
   // Focus dropped to nothing (the new window took it and went away, or the box
   // was blurred by a script) while the page still has focus.
@@ -153,32 +191,23 @@ export function installFocusGuard(config, count) {
 }
 
 export function installReloadGuard(config, count) {
-  const hidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
-  let lastIntent = 0, returnedAt = 0;
-  const feed = () => !/\/messages(?:\/|$)|\/t\/|\/login|\/checkpoint|\/settings|\/dialog|\/recover|\/logout/.test(location.pathname)
+  const enabled = () => config().antiReload && location.pathname === "/"
     && /(^|\.)facebook\.com$/.test(location.hostname);
-  const enabled = () => config().antiReload && feed();
-  const nativeHidden = () => hidden?.get?.call(document) ?? false;
-  let wasHidden = nativeHidden();
-  const intent = event => { if (event.isTrusted) lastIntent = Date.now(); };
-  // Messenger popups share the feed's document. Their read acknowledgements
-  // and notification state need the real visibility/focus signals, too.
-  // Observe those signals without spoofing visibility or wrapping listeners;
-  // cancel only the unwanted navigation itself below.
+  let lastIntent = -Infinity, returnedAt = -Infinity, wasHidden = document.hidden;
+  const intent = event => { if (event.isTrusted) lastIntent = performance.now(); };
   document.addEventListener("pointerdown", intent, true); document.addEventListener("keydown", intent, true);
+  // Only observed, never spoofed: chat popups on the feed need the real state.
   document.addEventListener("visibilitychange", () => {
-    if (nativeHidden()) wasHidden = true;
-    else if (wasHidden) { returnedAt = Date.now(); wasHidden = false; }
+    if (document.hidden) wasHidden = true;
+    else if (wasHidden) { returnedAt = performance.now(); wasHidden = false; }
   }, true);
-  if (window.navigation) window.navigation.addEventListener("navigate", event => {
-    if (!enabled() || !event.cancelable || event.userInitiated || Date.now() - lastIntent < 2000) return;
+  window.navigation?.addEventListener("navigate", event => {
+    if (!enabled() || !event.cancelable || event.userInitiated || event.formData || performance.now() - lastIntent < 2000) return;
     const destination = new URL(event.destination.url);
-    if (destination.origin !== location.origin) return;
-    // Never block authentication, back/forward, user clicks or unrelated routes.
-    const sameDocumentURL = destination.pathname === location.pathname && destination.search === location.search;
-    const backgroundHomeReset = destination.pathname === "/" && (nativeHidden() || Date.now() - returnedAt < 30000);
-    if ((event.navigationType === "reload" && sameDocumentURL) ||
-        (["push", "replace"].includes(event.navigationType) && backgroundHomeReset)) {
+    // Home sends itself back to Home while the tab is in the background or just after returning.
+    const homeReset = ["push", "replace"].includes(event.navigationType) && destination.origin === location.origin &&
+      destination.pathname === "/" && (document.hidden || performance.now() - returnedAt < 30000);
+    if (homeReset || (event.navigationType === "reload" && event.destination.url === location.href)) {
       event.preventDefault(); count("navigationsBlocked");
     }
   });
@@ -202,48 +231,79 @@ export function chatTabOf(element) {
   return null;
 }
 
-// What opens a chat: a row of a chat list, a link to a conversation, or a
-// "Message" button. Its popup may take a few seconds to load.
-const OPENER = '[role="row"],[role="gridcell"],a[href*="/messages/"],a[href*="/t/"],[aria-label*="nhắn tin" i],[aria-label*="message" i]';
+const TAB_ACTIONS = new Set(["UpdateTab", "UpdateTabByThreadKey", "UpsertTab"]);
+const CHAT_ACTIONS = new Set(["SetBroadcast", "UpdateState", ...TAB_ACTIONS]);
+const fullPageChat = () => /\/messages(?:\/|$)|\/t\//.test(location.pathname);
+
+// The focus wrapper is below the host component in React's tree.
+function popupIdentity(tab) {
+  const fiber = Object.keys(tab).find(key => key.startsWith("__reactFiber$"));
+  for (let node = tab[fiber], depth = 0; node && depth < 30; node = node.return, depth++) {
+    const props = node.memoizedProps, model = props?.tab;
+    const id = props?.tabId ?? model?.tabId;
+    const thread = threadOf(props?.tabType ?? model?.tabType);
+    if (id != null || thread != null) return { id, thread };
+  }
+  return {};
+}
+
 export function installPopupGuard(config, count, { modules = () => window.require?.("__debug")?.modulesMap } = {}) {
+  if (/(^|\.)messenger\.com$/.test(location.hostname)) return;
   const focus = HTMLElement.prototype.focus, blur = HTMLElement.prototype.blur;
-  // `chosen` is the popup the person is in. `intent` is their last click or
-  // key. Focus follows a click at once, so a click counts only for a moment
-  // (and one inside a popup only for that popup); a click on something that
-  // opens a chat counts until its popup can have loaded.
-  let chosen = null, intent = { until: 0, tab: null };
-  const enabled = () => config().focusGuard;
-  const remember = target => {
-    const tab = chatTabOf(target);
-    const opener = !tab && target instanceof Element && target.closest(OPENER);
-    intent = { until: Date.now() + (opener ? 8000 : 800), tab };
-    return tab;
-  };
-  const asked = () => Date.now() < intent.until;
-  const allowed = tab => {
+  let chosen = null, deliberate = null, sequential = null, focusEvent = null;
+  let compatible = false, installed;
+  const enabled = () => config().focusGuard && !fullPageChat() && hook() && compatible;
+  const matches = (identity, id, thread) => identity.id != null && id != null
+    ? identity.id === id : identity.thread != null && identity.thread === thread;
+  const pending = () => deliberate && performance.now() < deliberate.until;
+
+  const allow = tab => {
     if (!tab || tab === chosen) return true;
-    if (asked() && (intent.tab === null || intent.tab === tab)) { chosen = tab; return true; }
-    return false;
+    if (!pending()) return false;
+    const identity = popupIdentity(tab);
+    if (identity.id != null || identity.thread != null) {
+      if (!matches(identity, deliberate.id, deliberate.thread)) return false;
+      chosen = tab;
+      deliberate = null;
+    }
+    // Defer consumption for an unidentified DOM popup until its reducer
+    // callback confirms the target. Let the browser deliver the focus event.
+    releaseTyping?.();
+    return true;
   };
-  document.addEventListener("pointerdown", event => { if (event.isTrusted) chosen = remember(event.target); }, true);
-  document.addEventListener("keydown", event => {
+  document.addEventListener("pointerdown", event => {
     if (!event.isTrusted) return;
-    // Tab, or Enter/Space anywhere but a message box, may open or move to a
-    // chat. Typing, and Enter that sends a message, do not.
-    if (event.key === "Tab" || (["Enter", " "].includes(event.key) && !isComposer(event.target) && !(event.key === " " && editableOf(event.target)))) remember(event.target);
+    chosen = chatTabOf(event.target);
+    deliberate = null;
+  }, true);
+  document.addEventListener("keydown", event => {
+    if (!event.isTrusted || event.isComposing) return;
+    if (event.key === "Escape") { deliberate = null; chosen = null; }
+    if (event.key !== "Tab") return;
+    deliberate = null;
+    sequential = event;
+    const move = event;
+    setTimeout(() => { if (sequential === move) sequential = null; }, 0);
   }, true);
 
-  // The caret: no focus into a popup the person did not ask for.
-  HTMLElement.prototype.focus = function (...args) {
-    if (enabled() && this instanceof Element && !allowed(chatTabOf(this))) { count("focusBlocked"); return; }
-    return Reflect.apply(focus, this, args);
-  };
-  document.addEventListener("focusin", event => {
+  focusChecks.unshift(element => {
+    if (!enabled() || allow(chatTabOf(element))) return false;
+    count("focusBlocked"); return true;
+  });
+  if (!releaseTyping) updateFocusMethods(config);
+  window.addEventListener("focusin", event => {
     if (!enabled()) return;
     const tab = chatTabOf(event.target);
-    if (allowed(tab)) return;
-    // Focus got in by another route (the editor setting a selection). Messenger
-    // must not see it, and the caret goes back where it was.
+    // Default Tab/Shift+Tab focus arrives only after keydown dispatch.
+    if (sequential && !sequential.defaultPrevented && sequential.eventPhase === Event.NONE && event.isTrusted) {
+      sequential = null;
+      chosen = tab;
+    }
+    if (allow(tab)) {
+      focusEvent = tab;
+      queueMicrotask(() => { focusEvent = null; });
+      return;
+    }
     event.stopImmediatePropagation();
     count("focusBlocked");
     const back = event.relatedTarget;
@@ -256,37 +316,62 @@ export function installPopupGuard(config, count, { modules = () => window.requir
     });
   }, true);
 
-  // The read receipt: Messenger's chat state decides which tab is focused.
-  // Its reducer is read from the module on every dispatch, so wrapping the
-  // export covers every route that focuses a tab.
   const guard = reducer => {
-    if (typeof reducer !== "function" || reducer.__pffPopup) return reducer;
-    const wrapped = function (state, actions) {
-      const next = reducer.apply(this, arguments);
-      try {
-        const to = next?.focusedTabId;
-        if (!enabled() || to == null || to === state?.focusedTabId || asked()) return next;
-        count("focusBlocked");
-        const keep = state?.focusedTabId != null && next.tabs?.has?.(state.focusedTabId) ? state.focusedTabId : undefined;
-        return { ...next, focusedTabId: keep };
-      } catch { return next; }
-    };
-    wrapped.__pffPopup = true;
-    return wrapped;
+    if (typeof reducer !== "function") return reducer;
+    return ({
+      reducer(state, actions) {
+        const next = Reflect.apply(reducer, this, arguments);
+        try {
+          compatible = state?.tabs instanceof Map && next?.tabs instanceof Map &&
+            Array.isArray(actions) && actions.length > 0 && actions.every(action => CHAT_ACTIONS.has(action?.type));
+          if (!compatible || !config().focusGuard || fullPageChat()) return next;
+          const to = next.focusedTabId, thread = threadOf(next.tabs.get(to)?.tabType);
+          if (to == null || !next.tabs.has(to)) return next;
+          const open = actions.find(action => TAB_ACTIONS.has(action.type) && action.tabConfig?.shouldFocus === true &&
+            (action.type === "UpdateTab" ? action.tabId === to : action.type === "UpdateTabByThreadKey"
+              ? thread != null && threadKey(action.threadKey) === thread
+              : thread != null ? threadOf(action.tabType) === thread
+                : to === state.nextTabId && next.tabs.get(to)?.tabType === action.tabType));
+          if (open) {
+            deliberate = { id: to, thread, until: performance.now() + 30000 };
+            return next;
+          }
+          const focusOnly = actions.every(action => action.type === "UpdateState");
+          if (focusEvent && focusOnly && pending() && matches(deliberate, to, thread)) {
+            const identity = popupIdentity(focusEvent);
+            if (identity.id == null && identity.thread == null) {
+              chosen = focusEvent;
+              deliberate = null;
+            }
+          }
+          if (to === state.focusedTabId) return next;
+          if (chosen?.isConnected) {
+            const identity = popupIdentity(chosen);
+            if (matches(identity, to, thread) || (identity.id == null && identity.thread == null &&
+                focusEvent === chosen && focusOnly)) return next;
+          }
+          count("focusBlocked");
+          const keep = next.tabs.has(state.focusedTabId) ? state.focusedTabId : undefined;
+          return { ...next, focusedTabId: keep };
+        } catch { return next; }
+      },
+    }).reducer;
   };
-  const NAME = "MWChatStateV2.react";
   const hook = () => {
-    let exports;
-    try { exports = modules()?.[NAME]?.exports; } catch { return false; }
-    if (!exports || typeof exports.reducer !== "function") return false;
     try {
+      const exports = modules()?.["MWChatStateV2.react"]?.exports;
+      if (exports && exports === installed) return true;
+      compatible = false;
+      if (!exports || typeof exports.reducer !== "function") return false;
       let value = guard(exports.reducer);
-      Object.defineProperty(exports, "reducer", { configurable: true, enumerable: true, get: () => value, set: next => { value = guard(next); } });
-    } catch { try { exports.reducer = guard(exports.reducer); } catch {} }
-    return true;
+      Object.defineProperty(exports, "reducer", { configurable: true, enumerable: true,
+        get: () => value, set: next => { compatible = false; value = guard(next); } });
+      installed = exports;
+      return true;
+    } catch { return false; }
   };
-  // The chat state module loads with the page's chat dock, sometimes late.
-  // Messenger's own site has no chat popups.
-  if (/(^|\.)messenger\.com$/.test(location.hostname) || hook()) return;
-  const started = Date.now(), timer = setInterval(() => { if (hook() || Date.now() - started > 30 * 60000) clearInterval(timer); }, 1000);
+  hook();
+  // The dock loads late and its module can be replaced during the session.
+  // Recheck on interaction as well as while the visible feed is idle.
+  setInterval(() => { if (!document.hidden && config().focusGuard && !fullPageChat()) hook(); }, 1000);
 }

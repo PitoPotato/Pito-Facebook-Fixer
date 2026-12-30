@@ -42,6 +42,8 @@ await run("Capture stays complete under scroll and observer limits", "tests/brow
 await run("Labelled recalls preserve and restore captured text (EN/VI, stable/replaced IDs)", "tests/browser/recall.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Encrypted chats from Messenger's data layer: capture, recall pairing, rescue, contract", "tests/browser/bridge.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Typing focus held against chat popups, caret position kept", "tests/browser/focus.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
+await run("Chat popup focus and read-receipt guard", "tests/browser/popup.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
+await run("Unread chat boundaries and jump controls", "tests/browser/unread.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Chat labels and folders in Messenger and settings", "tests/browser/labels.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Actual toolbar popup sizing and autosave", "tests/browser/popup-action.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 console.log("\n[VERIFY] All automated checks passed. Production Facebook QA remains a separate requirement.");
