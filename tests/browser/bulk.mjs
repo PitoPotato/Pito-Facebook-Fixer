@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {installFixtureRecallSource} from "./capture-fixture.mjs";
 import {chromium} from "playwright";
 import {mkdir, rm, writeFile} from "node:fs/promises";
 import path from "node:path";
@@ -32,6 +33,7 @@ try{
       return Reflect.apply(original,this,args);
     };
   });
+  await context.addInitScript(installFixtureRecallSource);
   const page=await context.newPage();await page.goto('https://www.facebook.com/bulk-fixture');
   await until(async()=>(await rpc({type:'status'})).stats.count===count,'Burst capture dropped messages');
   console.log(`PASS all ${count} initial messages committed with slow background responses`);
@@ -41,6 +43,7 @@ try{
     for(let i=0;i<articles.length;i+=2){
       const next=document.createElement('div');next.setAttribute('role','article');
       next.innerHTML=`<div data-message-id="10001@msgr.${BigInt(control)+BigInt(i)}" aria-label="At 01:12, You"><h4 dir="auto">You sent</h4><span dir="auto">You deleted a message</span><span dir="auto">Sent</span></div>`;
+      fixtureRecall(articles[i].firstElementChild.dataset.messageId, next.firstElementChild.dataset.messageId);
       articles[i].replaceWith(next);
     }
   },{control:String(control)});
@@ -74,6 +77,7 @@ try{
   assert.equal(status.counters.queueDropped,0);assert.equal(status.dropped,0);
   console.log('PASS all bulk aliases survive reload; no bridge queue drops');
 
+  await rpc({type:'save',settings:{bridgeCapture:false}});
   await page.evaluate(()=>{
     const group=document.createElement('div');group.id='ambiguous-bulk';
     group.innerHTML=['7610000000000000001','7610000000000000002'].map((id,i)=>`<div role="article"><div data-message-id="${id}" aria-label="At 03:00, You: Separate payload ${i}"><span dir="auto">Separate payload ${i}</span></div></div>`).join('');

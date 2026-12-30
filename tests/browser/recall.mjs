@@ -47,14 +47,18 @@ try{
         const row=document.createElement('div');row.setAttribute('data-message-id',nativeId);
         row.setAttribute('aria-label',`Lúc 11:28, Bạn: ${payload}`);
         row.innerHTML='<h4 dir="auto">Bạn đã gửi</h4><span dir="auto"></span><span dir="auto">Đã gửi</span>';
-        row.querySelector('span').textContent=payload;article.append(row);document.getElementById('chat').append(article);
+        row.querySelector('span').textContent=payload;article.append(row);
+        const neighbour=document.createElement('div');
+        neighbour.setAttribute('data-message-id',`mid.neighbour.${nativeId.split('.').at(-1)}`);
+        neighbour.innerHTML='<span dir="auto">Unchanged message</span>';
+        article.append(neighbour);document.getElementById('chat').append(article);
       },{nativeId,payload});
       await until(async()=>(await record(originalId))?.text===payload,'Original payload was not captured');
       const before=await record(originalId);
       await page.evaluate(({nativeId,nativeRecallId,notice,replaceId})=>{
         const old=document.querySelector(`[data-message-id="${nativeId}"]`);
         const row=replaceId?document.createElement('div'):old;
-        row.setAttribute('data-message-id',nativeRecallId);row.setAttribute('aria-label',`Lúc 11:28, Bạn: ${notice}`);
+        row.setAttribute('data-message-id',nativeRecallId);row.setAttribute('data-is-unsent','true');row.setAttribute('aria-label',`Lúc 11:28, Bạn: ${notice}`);
         row.innerHTML='<h4 dir="auto">Bạn đã gửi</h4><span dir="auto"></span><span dir="auto">Đã gửi</span>';
         row.querySelector('span').textContent=notice;if(replaceId)old.replaceWith(row);
       },{nativeId,nativeRecallId,notice,replaceId});
@@ -91,7 +95,7 @@ try{
   // A notice without an earlier capture must stay visibly unrecovered and be
   // counted separately from a saved result awaiting its DOM target.
   await page.evaluate(()=>{
-    const row=document.createElement('div');row.setAttribute('data-message-id','mid.never.captured');
+    const row=document.createElement('div');row.setAttribute('data-message-id','mid.never.captured');row.setAttribute('data-is-unsent','true');
     row.setAttribute('aria-label','Lúc 11:30, Bạn: Bạn đã xóa một tin nhắn');
     row.innerHTML='<span dir="auto">Bạn đã xóa một tin nhắn</span>';document.getElementById('chat').append(row);
   });

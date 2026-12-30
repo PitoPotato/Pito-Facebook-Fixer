@@ -67,8 +67,8 @@ function pump(){
 async function run(record){
   const started=epoch,size=record.asset.size;running++;inflightBytes+=size;record.state='loading';notify(record);
   try{
-    const chunks=await readChunks(record.rpc,record.key,record.asset,()=>epoch===started&&wanted(record));
-    if(epoch!==started)return;
+    const chunks=await readChunks(record.rpc,record.key,record.asset,()=>epoch===started&&records.get(record.id)===record&&wanted(record));
+    if(epoch!==started||records.get(record.id)!==record)return;
     if(!chunks){record.state='idle';return;}
     record.url=URL.createObjectURL(new Blob(chunks,{type:record.asset.mime}));record.state='ready';record.usedAt=now();
   }catch{if(epoch===started){record.state='error';record.failedAt=now();}}
@@ -108,14 +108,17 @@ class Slot{
   retry(){if(this.record.state==='error')this.record.state='idle';this.want();}
   get state(){const r=this.record;return this.held&&r.url?'ready':r.state==='error'?'error':this.held||r.state==='loading'?'loading':'idle';}
   paint(){
-    const url=this.held?this.record.url:null,node=this.node;
+    const url=this.held&&this.valid()?this.record.url:null,node=this.node;
     if(url){if(node.getAttribute('src')!==url)node.src=url;}
     else if(node.hasAttribute('src')&&!(node instanceof HTMLMediaElement&&!node.paused))node.removeAttribute('src');
     this.onState(this.state);
   }
   dispose(){
     if(this.disposed)return;this.disposed=true;
-    observer.unobserve(this.target||this.node);this.unwant();this.record.listeners.delete(this.update);slots.delete(this);scheduleTrim();
+    const target=this.target||this.node;
+    observer.unobserve(target);observed.delete(target);
+    if(this.node instanceof HTMLMediaElement)this.node.pause();
+    this.unwant();this.record.listeners.delete(this.update);slots.delete(this);scheduleTrim();
   }
 }
 const observed=new WeakMap();
@@ -250,11 +253,13 @@ function fileButton(view,asset){
   button.addEventListener('click',async event=>{
     event.preventDefault();if(button.disabled)return;button.disabled=true;
     try{
-      const chunks=await readChunks(view.rpc,view.key,asset),url=URL.createObjectURL(new Blob(chunks,{type:'application/octet-stream'})),link=document.createElement('a');
+      const chunks=await readChunks(view.rpc,view.key,asset,view.valid);
+      if(!chunks||!view.valid())return;
+      const url=URL.createObjectURL(new Blob(chunks,{type:'application/octet-stream'})),link=document.createElement('a');
       link.href=url;link.download=asset.name||'file';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);paint();
     }catch{button.title=tr('mediaUnavailable',view.language);}
     finally{button.disabled=false;}
-  });
+  },{signal:view.signal});
   view.painters.push(paint);paint();return button;
 }
 function playerNode(view,asset){
@@ -266,8 +271,8 @@ function playerNode(view,asset){
     else if(manual&&state==='idle')node.title=tr('videoLoad',view.language);else node.removeAttribute('title');
   };
   const slot=new Slot(recordFor(view.key,asset,view.rpc),node,{valid:view.valid,manual,onState:paintTitle});
-  if(manual)node.addEventListener('click',()=>{slot.requested=true;slot.want();});
-  node.addEventListener('ended',()=>{if(!slot.visible)slot.unwant();});
+  if(manual)node.addEventListener('click',()=>{slot.requested=true;slot.want();},{signal:view.signal});
+  node.addEventListener('ended',()=>{if(!slot.visible)slot.unwant();},{signal:view.signal});
   view.painters.push(()=>{node.setAttribute('aria-label',tr(video?'videoAria':'voiceAria',view.language));paintTitle(slot.state);});
   view.slots.push(slot);watch(slot);slot.paint();return node;
 }
@@ -298,12 +303,12 @@ function albumNode(view,images){
       if(!img.naturalWidth||tile.classList.contains('sized'))return;
       const ratio=Math.min(260/img.naturalWidth,320/img.naturalHeight,1),width=Math.max(48,Math.round(img.naturalWidth*ratio)),height=Math.max(48,Math.round(img.naturalHeight*ratio));
       tile.classList.add('sized');tile.style.width=`${width}px`;tile.style.aspectRatio=`${width}/${height}`;
-    });
+    },{signal:view.signal});
     tile.addEventListener('click',event=>{
       event.preventDefault();
       if(slot.state==='error'){slot.retry();return;}
       openViewer(view,images,index,tile);
-    });
+    },{signal:view.signal});
     view.painters.push(paintTile);view.slots.push(slot);watch(slot,tile);box.append(tile);
     // A redrawn bubble shows a file that is already loaded at once.
     if(slot.record.url)slot.want();else slot.paint();
@@ -313,7 +318,8 @@ function albumNode(view,images){
 export function archivedMedia(container,key,assets,rpc,valid=()=>container.isConnected,language='en'){
   const host=el('span');host.setAttribute('data-pff-media-view','');host.style.cssText='display:block;max-width:100%';
   const root=host.attachShadow({mode:'open'});adoptStyle(root,BUBBLE_CSS);shield(root);
-  const view={key,rpc,language,host,slots:[],painters:[],valid:()=>!disposed&&host.isConnected&&valid()};let disposed=false;
+  const events=new AbortController();
+  const view={key,rpc,language,host,signal:events.signal,slots:[],painters:[],valid:()=>!disposed&&host.isConnected&&valid()};let disposed=false;
   view.paint=()=>{for(const paint of view.painters)paint();};
   const usable=assets.filter(validAsset),images=usable.filter(asset=>asset.kind==='image');
   if(images.length)root.append(albumNode(view,images));
@@ -322,16 +328,24 @@ export function archivedMedia(container,key,assets,rpc,valid=()=>container.isCon
     else if(asset.kind==='video'||asset.kind==='voice')root.append(playerNode(view,asset));
   }
   view.paint();container.append(host);
-  const controller={host,localize(next){view.language=next;view.paint();if(viewer?.view===view)viewer.localize();}};
+  const controller={host,valid:view.valid,dispose,localize(next){view.language=next;view.paint();if(viewer?.view===view)viewer.localize();}};
   controllers.add(controller);
-  return ()=>{
-    if(disposed)return;disposed=true;controllers.delete(controller);
+  return dispose;
+  function dispose() {
+    if(disposed)return;
+    const retire=!valid();
+    disposed=true;controllers.delete(controller);events.abort();
+    if(viewer?.view===view)viewer.close();
     for(const slot of view.slots)slot.dispose();
-    host.remove();pump();
-  };
+    if(retire)for(const {record} of view.slots)if(!record.refs&&!record.listeners.size){
+      records.delete(record.id);
+      if(record.url)URL.revokeObjectURL(record.url);
+    }
+    view.slots.length=0;view.painters.length=0;root.replaceChildren();host.remove();pump();
+  }
 }
 export function sweepArchivedMedia(){
-  for(const slot of [...slots])if(!slot.node.isConnected&&!slot.viewer||!slot.valid())slot.dispose();
+  for(const controller of controllers)if(!controller.valid())controller.dispose();
   pump();
 }
 export function localizeArchivedMedia(container,language){
@@ -341,7 +355,7 @@ export function localizeArchivedMedia(container,language){
 export function clearArchivedMedia(){
   // The queue goes first, so releasing elements below cannot start a load.
   epoch++;waiting.length=0;viewer?.close(false);
-  for(const slot of [...slots])slot.dispose();
+  for(const controller of controllers)controller.dispose();
   for(const record of records.values())if(record.url)URL.revokeObjectURL(record.url);
   records.clear();clearTimeout(trimTimer);trimTimer=null;
 }
@@ -373,7 +387,7 @@ function openViewer(view,images,index,opener){
   const state={view,index:-1,scale:1,x:0,y:0,main:null,thumbs:[],open:true};
   const thumbs=images.map((asset,position)=>{
     const button=el('button','thumb'),img=el('img');button.type='button';button.setAttribute('data-pff-viewer-thumb',String(position));img.alt='';img.draggable=false;button.append(img);
-    const slot=new Slot(recordFor(view.key,asset,view.rpc),img,{valid:()=>state.open,onState:value=>{button.dataset.state=value;}});slot.viewer=true;
+    const slot=new Slot(recordFor(view.key,asset,view.rpc),img,{valid:()=>state.open&&view.valid(),onState:value=>{button.dataset.state=value;}});slot.viewer=true;
     button.addEventListener('click',()=>show(position));if(many)strip.append(button);state.thumbs.push(slot);return button;
   });
 
@@ -418,7 +432,7 @@ function openViewer(view,images,index,opener){
     position=Math.max(0,Math.min(images.length-1,position));if(position===state.index)return;
     state.index=position;state.scale=1;state.x=0;state.y=0;photo.style.transform='';
     state.main?.dispose();photo.removeAttribute('src');
-    const main=new Slot(recordFor(view.key,images[position],view.rpc),photo,{valid:()=>state.open,urgent:true,onState:value=>{
+    const main=new Slot(recordFor(view.key,images[position],view.rpc),photo,{valid:()=>state.open&&view.valid(),urgent:true,onState:value=>{
       stage.dataset.state=value;save.disabled=value!=='ready';stage.setAttribute('aria-busy',String(value==='loading'));
     }});main.viewer=true;state.main=main;main.want();
     thumbs.forEach((button,index)=>button.setAttribute('aria-current',String(index===position)));

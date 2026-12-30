@@ -157,7 +157,7 @@ try{
 
   // 8. A photo row read from the page gains the sender and send time the data source saw.
   await page.evaluate(()=>{fb.dispatch([{tag:'NewMsg',value:{msgId:'20002@msgr.7600000000000000041',chatJid:'20002@msgr',type_:'Image',sender:'20002',ts:1794401300}}]);
-    fb.render('20002@msgr.7600000000000000041','<span dir="auto">PFF chú thích ảnh</span>');});
+    fb.render('20002@msgr.7600000000000000041','<span dir="auto" data-message-text>PFF chú thích ảnh</span>');});
   await until(async()=>{const r=await record('msgr.7600000000000000041');return r?.senderId==='20002'&&r.sentAt===1794401300000;},'A row from the page did not gain sender and send time');
   report.pageRowEnriched=true;
 

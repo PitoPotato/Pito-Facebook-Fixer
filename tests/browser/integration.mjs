@@ -1,3 +1,4 @@
+import {installFixtureRecallSource} from './capture-fixture.mjs';
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
@@ -247,11 +248,11 @@ try {
   await context.addCookies([{ name: 'c_user', value: '10001', domain: '.facebook.com', path: '/', secure: true, sameSite: 'Lax' }]);
 
   const beforeAlias=(await rpc({type:'status'})).stats.count;
-  const aliasPage=await context.newPage();await aliasPage.goto('https://www.facebook.com/alias-fixture');
+  const aliasPage=await context.newPage();await aliasPage.goto('https://www.facebook.com/alias-fixture');await aliasPage.evaluate(installFixtureRecallSource);
   await until(async()=>(await rpc({type:'status'})).stats.count===beforeAlias+1,'optimistic numeric message capture');
   await aliasPage.evaluate(()=>document.querySelector('[data-message-id]').setAttribute('data-message-id','10001@msgr.7523084539208512060'));
   await sleep(500);assert.equal((await rpc({type:'status'})).stats.count,beforeAlias+1);
-  await aliasPage.evaluate(()=>{const old=document.querySelector('[role="article"]');const replacement=document.createElement('div');replacement.setAttribute('role','article');replacement.innerHTML='<div data-message-id="10001@msgr.7523087543034710280" aria-label="At 01:12, You"><h4 dir="auto">You sent</h4><span dir="auto">You deleted a message</span><span role="presentation"><span dir="auto">Sent</span></span></div>';old.replaceWith(replacement);});
+  await aliasPage.evaluate(()=>{const old=document.querySelector('[role="article"]');const replacement=document.createElement('div');replacement.setAttribute('role','article');replacement.innerHTML='<div data-message-id="10001@msgr.7523087543034710280" aria-label="At 01:12, You"><h4 dir="auto">You sent</h4><span dir="auto">You deleted a message</span><span role="presentation"><span dir="auto">Sent</span></span></div>';fixtureRecall(old.firstElementChild.dataset.messageId,replacement.firstElementChild.dataset.messageId);old.replaceWith(replacement);});
   await aliasPage.waitForSelector('[data-pff-restored]');
   assert.ok((await rpc({type:'list'})).rows.some(r=>r.text==='Alias payload from real E2EE regression'));
   aliasRemoved=true;await aliasPage.reload();await aliasPage.waitForSelector('[data-pff-restored]');
