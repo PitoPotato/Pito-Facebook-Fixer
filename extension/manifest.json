@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PitoFacebookFixer",
   "version": "0.8.1",
-  "description": "Keep typing focus, reduce automatic Facebook refreshes, and save recalled messages locally. Available in 12 languages.",
+  "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "120",
   "permissions": [
     "storage",
@@ -70,5 +70,8 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
-  }
+  },
+  "default_locale": "en",
+  "short_name": "Pito",
+  "incognito": "not_allowed"
 }

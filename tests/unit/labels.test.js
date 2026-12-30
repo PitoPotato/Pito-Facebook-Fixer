@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, mergeLabels, rememberNames, newCategoryId, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../../src/labels-core.js';
+import { normalizeLabels, assignThread, assignFolder, replaceCategories, replaceFolders, createCategory, createFolder, updateFolder, deleteFolder, labelsForAccount, cleanIcon, threadIdFromHref, visibleFor, mergeLabels, rememberNames, newCategoryId, cleanName, normalizeLabelStore, changeLabelAccount, mergeLabelStores, editLabelList, MAX_ACCOUNTS, MAX_CATEGORIES, MAX_FOLDERS, MAX_THREADS, DEFAULT_ICON } from '../../src/labels-core.js';
 import { normalizeSettings } from '../../src/shared.js';
 
 const FB = 'https://www.facebook.com';
@@ -158,4 +158,61 @@ test('chat names are kept only for filed chats and an unchanged name writes noth
   assert.deepEqual(labelsForAccount(named, '1').names, { a: 'Ann' });
   assert.deepEqual(assignThread(named, '1', 'a', null).names, {}, 'unfiling a chat forgets its name');
   assert.throws(() => rememberNames(named, 'x', {}), /errInvalidRequest/);
+});
+
+test('legacy definitions migrate into independent accounts and backups use those definitions', () => {
+  const legacy = {categories: [{id: 'c1', name: 'Work'}], folders: [{id: 'f1', name: 'Team'}],
+    threads: {1: {11: 'c1'}}, folderOf: {1: {11: 'f1'}, 2: {22: 'f1'}}};
+  let store = normalizeLabelStore(legacy);
+  store = changeLabelAccount(store, '2', data => deleteFolder(data, 'f1'));
+  store = changeLabelAccount(store, '3', data => data);
+  assert.equal(store.accounts[1].folders[0].name, 'Team');
+  assert.equal(store.accounts[1].folderOf[1][11], 'f1');
+  assert.equal(store.accounts[1].threads[1][11], 'c1');
+  assert.deepEqual(store.accounts[2].folderOf, {});
+  assert.deepEqual(store.accounts[3].categories, []);
+  assert.deepEqual(normalizeLabelStore(store), store);
+  const {labels, chats} = mergeLabelStores(normalizeLabelStore(), legacy);
+  assert.equal(chats, 3);
+  assert.equal(labels.accounts[2].folderOf[2][22], labels.accounts[2].folders[0].id);
+  const definitionsOnly = normalizeLabelStore({folders: legacy.folders});
+  const claimed = changeLabelAccount(definitionsOnly, '9', data => data);
+  assert.deepEqual(claimed.accounts[9].folders, definitionsOnly.unclaimed.folders);
+  assert.deepEqual(claimed.unclaimed.folders, []);
+});
+
+test('updates by ID apply to the current list and preserve independent changes', () => {
+  let labels = base();
+  labels = editLabelList(labels, 'categories', {id: 'c1', op: 'field', field: 'name', value: 'Office'});
+  labels = editLabelList(labels, 'categories', {id: 'c2', op: 'field', field: 'color', value: '#111111'});
+  labels = editLabelList(labels, 'categories', {id: 'c3', op: 'up'});
+  assert.deepEqual(labels.categories.map(item => item.id), ['c1', 'c3', 'c2']);
+  assert.equal(labels.categories[0].name, 'Office');
+  assert.equal(labels.categories[2].color, '#111111');
+  labels = editLabelList(labels, 'categories', {id: 'c3', op: 'delete'});
+  assert.notEqual(createCategory(labels, 'New').id, 'c3', 'stale tab edits cannot target a reused ID');
+});
+
+test('numeric IDs at either end of the caps do not evict assignments or inflate import counts', () => {
+  const full = replaceCategories({threads: {}}, [{id: 'c1', name: 'Work'}]);
+  full.threads = {200: Object.fromEntries(Array.from({length: MAX_THREADS}, (_, i) => [i + 10, 'c1']))};
+  for (const thread of ['1', '99999']) {
+    assert.throws(() => assignThread(full, '200', thread, 'c1'), /errAssignmentLimit/);
+    const incoming = assignThread(base(), '200', thread, 'c1');
+    assert.equal(mergeLabels(full, incoming).chats, 0);
+  }
+  assert.equal(assignThread(full, '200', '10', 'c1').threads[200][10], 'c1');
+  const accounts = normalizeLabelStore({categories: full.categories,
+    threads: Object.fromEntries(Array.from({length: MAX_ACCOUNTS}, (_, i) => [i + 20, {99: 'c1'}]))});
+  for (const id of ['1', '99999']) assert.throws(() => changeLabelAccount(accounts, id, data => data), /errAssignmentLimit/);
+  assert.equal(Object.keys(accounts.accounts).length, MAX_ACCOUNTS);
+});
+
+test('names are truncated only between graphemes and encrypted routes retain only the filed thread', () => {
+  assert.equal(cleanName('א'.repeat(38) + '👩‍💻'), 'א'.repeat(38));
+  assert.equal(cleanName('x'.repeat(39) + '😀'), 'x'.repeat(39));
+  const labels = assignThread(base(), '1', 'abc', 'c1');
+  const kept = rememberNames(labels, '1', {}, {abc: '/messages/e2ee/t/abc/', other: '/t/other/'});
+  assert.deepEqual(labelsForAccount(kept, '1').routes, {abc: '/messages/e2ee/t/abc/'});
+  assert.deepEqual(labelsForAccount(assignThread(kept, '1', 'abc', null), '1').routes, {});
 });

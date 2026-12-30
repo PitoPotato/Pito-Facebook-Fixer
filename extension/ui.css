@@ -10,7 +10,7 @@
 @media(max-width:560px){.topbar{padding-inline:20px}.breadcrumb{display:none}.topbar-actions{justify-content:space-between;width:100%}#mainContent{padding:26px 18px 16px}.overview-grid{grid-template-columns:1fr}.privacy-summary{display:none}h1{font-size:26px}.eyebrow{font-size:8px}.page-heading p:not(.eyebrow){font-size:12px}.section-label>span{font-size:9px}.setting-row{gap:11px;min-height:88px}.setting-copy small{font-size:10px}.development-row{padding:18px;gap:10px}.development-row .badge{display:table;margin:6px 0 0!important}.field-grid{grid-template-columns:1fr;gap:19px}.field-grid.two{grid-template-columns:1fr}.diagnostic-grid{grid-template-columns:1fr}.apply-bar{flex-wrap:wrap}.danger-line{align-items:flex-start;flex-direction:column;gap:3px}.archive-toolbar>span{display:none}.app-footer>span:last-child{display:none}.page-heading{align-items:flex-start}.page-heading>.button{margin-top:25px}.storage-amount strong{font-size:30px}.panel{padding:20px}.settings-list{padding:0 18px}.popup .privacy-summary{display:none}.popup .page-note{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 /* A toolbar popup is intrinsically sized; viewport-relative caps form a sizing loop. */
-html.popup-root{width:400px;min-width:400px;min-height:584px}
+html.popup-root{width:400px;max-width:100%}
 html.popup-root body.popup{width:100%;max-width:none}
 .setting-copy>strong{font-size:14px}.setting-copy small{font-size:12px}.development-row .setting-copy small{font-size:11px}.page-note{font-size:11px}.metric-grid span{font-size:11px}.storage-amount>span{font-size:12px}.privacy-summary p{font-size:12px}.field-grid small,.dialog-field small{font-size:11px}.help-text{font-size:12px}.diagnostic-grid{font-size:12px}.popup .setting-copy>strong{font-size:13px}.popup .setting-copy small{font-size:11px}
 .brand-symbol{background:transparent}.brand-symbol img{display:block;width:100%;height:100%;object-fit:contain}.language-button{display:flex;gap:4px;width:53px;font-size:10px;font-weight:600;letter-spacing:.3px}.language-button svg{width:14px;height:14px}
@@ -20,3 +20,29 @@ html.popup-root body.popup{width:100%;max-width:none}
 .label-list{display:grid;gap:10px;margin-top:20px}.label-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;align-items:center;gap:12px;padding:8px 12px 8px 8px;border:1px solid var(--border);border-left:4px solid var(--label-color);border-radius:10px;background:var(--surface)}.label-row .input-unit{margin-top:0;min-height:38px}.label-row .input-unit input{min-height:36px}.label-row input[type=color]{width:34px;height:34px;padding:0;border:1px solid var(--input-border);border-radius:8px;background:none;cursor:pointer}.label-row input[type=color]::-webkit-color-swatch-wrapper{padding:3px}.label-row input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}.label-row small{white-space:nowrap;font-size:11px}.label-count{border:0;background:none;padding:4px 6px;border-radius:6px;color:var(--accent,inherit);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;text-decoration:underline;text-underline-offset:2px}.label-count:disabled{color:inherit;opacity:.6;text-decoration:none;cursor:default}.label-chats{list-style:none;margin:-4px 0 4px 18px;padding:6px 10px;border-left:2px solid var(--border);display:grid;gap:4px}.label-chats li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}.label-chats a{color:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.label-chats .icon-button{width:28px;height:28px}.label-row .icon-button.danger{color:var(--danger)}.label-row .icon-button:disabled{opacity:.35}.folder-row{border-left-color:var(--border)}.label-row input.folder-icon{width:44px;height:38px;padding:0;text-align:center;font-size:20px;border:1px solid var(--input-border);border-radius:8px;background:var(--surface);color:inherit}section[data-page=labels] .panel+.panel{margin-top:20px}.label-empty{margin:0;padding:14px;border:1px dashed var(--border);border-radius:10px;color:var(--muted,inherit);font-size:13px}
 /* Letter spacing and tiny caps suit Latin script only. */
 html:is([lang=th],[lang=zh],[lang=ja],[lang=ko]) :is(.eyebrow,.nav-caption){letter-spacing:0;font-size:11px}
+
+.popup-header{padding-top:12px}
+.popup main{padding-bottom:10px}
+.popup-connection{padding:9px 2px}
+.popup .setting-row{min-height:49px;padding:7px 0}
+.popup-storage{padding:9px 3px 6px}
+.popup-development{margin-top:7px;padding:7px 2px}
+.popup #feedback{margin:5px 0 0}
+.popup .notice{margin:6px 0;padding:6px;max-height:54px;overflow:auto}
+.popup #openOptions{margin-top:8px}
+input[role=switch]:not(:checked){border-color:var(--muted)}
+.archive-toolbar input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.archive-toolbar input:disabled{opacity:.6}
+#archiveResults{font-size:16px;scroll-margin-top:16px}
+#archiveResults:focus{outline:2px solid var(--accent)}
+@media(max-width:640px){
+ .label-row{grid-template-columns:auto minmax(0,1fr) auto auto;gap:8px}
+ .label-row .input-unit{grid-column:1/-1;grid-row:1}
+ .label-row .label-count{justify-self:start}
+}
+@media(forced-colors:active){
+ input[role=switch]{forced-color-adjust:none;background:Canvas;border-color:ButtonText}
+ input[role=switch]::before{background:ButtonText;box-shadow:none}
+ input[role=switch]:checked{background:Highlight;border-color:Highlight}
+ input[role=switch]:checked::before{background:HighlightText}
+}

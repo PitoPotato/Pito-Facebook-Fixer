@@ -14,6 +14,7 @@ import {createIcons,Pin,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,Shi
 const icons={Pin,MessagesSquare,LayoutGrid,HardDrive,Archive,Activity,ShieldCheck,SunMoon,TextCursorInput,RotateCw,MessageSquareDashed,EyeOff,ArrowUpRight,Info,SlidersHorizontal,ChevronDown,Check,AudioLines,BrushCleaning,Image,RefreshCw,Search,ArrowRight,MonitorCheck,Trash2,Inbox,Clock3,Languages,Sticker,Paperclip,Film,DatabaseBackup,Download,Upload,Lock,DatabaseZap,Tags,Plus,ArrowUp,Folder,X,MessageSquareDot};
 const paintIcons=()=>createIcons({icons,attrs:{'aria-hidden':'true','stroke-width':1.7}});
 const $=id=>document.getElementById(id),form=$('settings'),popup=document.body.classList.contains('popup');
+let archiveTimer=null,labelTimer=null;
 let archiveRows=[],archiveViews=[],config=null,lastStats=null,lastTab=null,lastFeedback={key:"reading",state:"saving",params:{}},lastPurge=null,language="en",revision=-1,sequence=0,nextCursor=null,mediaDisposers=[],archiveGeneration=0,archiveLoaded=false,limitsDirty=false,archiveState='removed',archiveQuery='',archiveLocked=false,searchTimer=null,vaultStatus=null,persisted=null,usageBytes=null;
 const pending=new Map(),drafts=new Map();
 const numberKeys=['maxBytes','maxMessages','retentionDays','imageRetentionDays','voiceRetentionDays','videoRetentionDays','fileRetentionDays','maxVideoMiB'];
@@ -32,6 +33,7 @@ function applyLanguage(){
  if($('languageButton')){$('languageCode').textContent=language.toUpperCase();$('languageButton').title=t('languageSwitch');$('languageSelect').setAttribute('aria-label',t('languageSwitch'));$('languageSelect').value=language;}
  renderFeedback();updatePageTitle();updateLimitsState();renderTab();
  if(archiveLoaded)localizeArchive();
+ updateSearchScope();
  if(purgeKind&&$('purgeDescription'))$('purgeDescription').textContent=t(purgeTitles[purgeKind]);
  if(lastPurge)renderPurgeResult();
  renderProtection();
@@ -66,10 +68,16 @@ function displayStats(stats){
  // A full browser storage matters more than the archive's own budget: it is
  // what makes saving fail, so it is shown first.
  const notice=$('capacityNotice'),quota=stats.quotaFull,lowDisk=stats.disk?.low;
+ const countFull=stats.removed>=config.maxMessages,bytesFull=stats.removedBytes+4096>config.maxBytes;
  notice.hidden=!stats.capacityBlocked&&!quota&&!lowDisk;
  notice.textContent=quota?t('quotaFull',{files:(quota.totalFreedFiles||0).toLocaleString(locale()),freed:(quota.totalFreedMessages||0).toLocaleString(locale()),skipped:(quota.dropped||0).toLocaleString(locale())})
   :lowDisk?t('diskLow',{free:(Math.max(0,stats.disk.quota-stats.disk.usage)/MiB).toLocaleString(locale(),{maximumFractionDigits:0})})
-  :t('capacityBlocked',{size:((stats.removedBytes||0)/MiB).toLocaleString(locale(),{maximumFractionDigits:2})});
+  :t(countFull?bytesFull?'capacityBoth':'capacityCount':'capacityStorage',{count:stats.removed.toLocaleString(locale())});
+ if(stats.capacityBlocked&&!quota&&!lowDisk)for(const [reached,label,field] of [[countFull,'messageLimit','maxMessages'],[bytesFull,'budget','maxBytes']]){
+  if(!reached)continue;
+  const link=document.createElement('a');link.href=popup?`options.html?limit=${field}#storage`:'#storage';if(popup)link.target='_blank';
+  link.textContent=staticText(label);link.addEventListener('click',()=>requestAnimationFrame(()=>fieldFor(field)?.focus()));notice.append(' ',link);
+ }
 }
 function updateLimitsState(){
  const node=$('limitsState');if(!node)return;
@@ -96,7 +104,11 @@ async function savePatch(patch,{numeric=false}={}){
 }
 form.addEventListener('change',event=>{
  const field=event.target;
- if(field instanceof HTMLInputElement&&field.type==='checkbox'&&config)savePatch({[field.name]:field.checked}).catch(()=>{});
+ if(!(field instanceof HTMLInputElement)||field.type!=='checkbox'||!config)return;
+ if(field.name==='cleanupRemoved'&&field.checked&&!config.cleanupRemoved){
+  field.checked=false;$('cleanupFeedback').textContent='';openDialog('cleanupPanel',field);return;
+ }
+ savePatch({[field.name]:field.checked}).catch(()=>{});
 });
 form.addEventListener('input',event=>{
  const field=event.target;if(!(field instanceof HTMLInputElement)||field.type!=='number')return;
@@ -116,7 +128,19 @@ chrome.storage.onChanged.addListener((changes,area)=>{
  chrome.storage.local.get(['settings','settingsRevision']).then(displaySettings).catch(error=>feedback('operationError','error',{error:error.message}));
 });
 chrome.runtime.onMessage.addListener((message,sender)=>{
- if(sender.id===chrome.runtime.id&&message.type==='archiveStats')displayStats(message.stats);
+ if(sender.id!==chrome.runtime.id)return;
+ if(message.type==='archiveStats')displayStats(message.stats);
+ if(message.type==='archiveChanged'&&!popup){
+  discardArchive();
+  clearTimeout(archiveTimer);
+  archiveTimer=setTimeout(()=>{
+   if(pageKey()==='archive')loadArchive();
+   refreshProtection().catch(()=>{});
+  },100);
+ }
+ if(message.type==='labelsUpdate'&&!popup){
+  clearTimeout(labelTimer);labelTimer=setTimeout(loadLabels,100);
+ }
 });
 if($('languageSelect')){$('languageSelect').replaceChildren(...LANGUAGES.map(({code,name})=>Object.assign(document.createElement('option'),{value:code,textContent:name,lang:code})));
  $('languageSelect').addEventListener('change',event=>{if(config&&event.target.value!==config.language)savePatch({language:event.target.value}).catch(()=>{});});}
@@ -152,9 +176,11 @@ async function refreshTab(){
 }
 $('refreshStatus')?.addEventListener('click',refreshTab);
 
-const emptyCopy=()=>archiveQuery?(nextCursor?['emptySearch','emptySearchHelp']:['emptySearchDone','emptySearchDoneHelp']):archiveState==='removed'?['emptyTitle','emptyHelp']:['emptyStateNormal','emptyStateNormalHelp'];
+const emptyCopy=()=>archiveQuery&&!archiveLocked?(nextCursor?['emptySearch','emptySearchHelp']:['emptySearchDone','emptySearchDoneHelp']):archiveState==='removed'?['emptyTitle','emptyHelp']:['emptyStateNormal','emptyStateNormalHelp'];
+const searchScope=()=>staticText({removed:'stateRemoved',normal:'stateNormal',all:'stateAll'}[archiveState]);
+const emptyTitle=key=>archiveQuery&&!archiveLocked?t(key)+' · '+searchScope():t(key);
 function emptyArchive(){
- const wrapper=document.createElement('div');wrapper.className='empty-state';const icon=document.createElement('i');icon.dataset.lucide='inbox';const h=document.createElement('h2'),p=document.createElement('p'),[title,description]=emptyCopy();h.textContent=t(title);p.textContent=t(description);wrapper.append(icon,h,p);$('archiveRows').append(wrapper);paintIcons();
+ const wrapper=document.createElement('div');wrapper.className='empty-state';const icon=document.createElement('i');icon.dataset.lucide='inbox';const h=document.createElement('h2'),p=document.createElement('p'),[title,description]=emptyCopy();h.textContent=emptyTitle(title);p.textContent=t(description);wrapper.append(icon,h,p);$('archiveRows').append(wrapper);paintIcons();
 }
 const stamp=row=>t(row.removedAt?(row.removal==='vanished'?'vanishedDetected':'recallDetected'):'capturedOn',{date:new Date(row.removedAt||row.capturedAt).toLocaleString(locale())});
 const bodyText=row=>row.locked?t('archiveLockedRow'):row.damaged?t('archiveDamagedRow'):row.mediaPurged?t('mediaPurged'):row.text;
@@ -187,7 +213,7 @@ function renderArchive(){
   archiveViews.push({article,row,time,p,sender,reply,history,summary,code});
  }
  $('nextPage').hidden=!nextCursor;
- $('archiveLockNotice').hidden=!archiveLocked;$('archiveLockNotice').textContent=t('archiveLockedNotice');
+ updateSearchScope();
  paintIcons();
 }
 function localizeArchive(){
@@ -199,17 +225,44 @@ function localizeArchive(){
   summary.textContent=t('archiveInfo');code.textContent=metadataText(row);
   localizeArchivedMedia(article,language);
  }
- const empty=$('archiveRows')?.querySelector('.empty-state');if(empty){const [title,description]=emptyCopy();empty.querySelector('h2').textContent=t(title);empty.querySelector('p').textContent=t(description);}
- if($('archiveLockNotice'))$('archiveLockNotice').textContent=t('archiveLockedNotice');
+ const empty=$('archiveRows')?.querySelector('.empty-state');if(empty){const [title,description]=emptyCopy();empty.querySelector('h2').textContent=emptyTitle(title);empty.querySelector('p').textContent=t(description);}
+ updateSearchScope();
+}
+function updateSearchScope(){
+ const search=$('archiveSearch');if(!search)return;
+ search.placeholder=t('searchScope',{scope:searchScope()});search.setAttribute('aria-label',search.placeholder);search.disabled=archiveLocked;
+ $('archiveLockNotice').hidden=!archiveLocked;
+}
+function discardArchive(){
+ archiveGeneration++;archiveLoaded=false;archiveRows=[];archiveViews=[];nextCursor=null;
+ for(const dispose of mediaDisposers)dispose();mediaDisposers=[];
+ $('archiveRows')?.replaceChildren();$('nextPage').hidden=true;
 }
 async function loadArchive(before=null){
  if(!$('archiveRows'))return;const request=++archiveGeneration;
- const result=await rpc({type:'list',before,state:archiveState,query:archiveQuery});if(request!==archiveGeneration)return;
- archiveRows=result.rows;archiveLoaded=true;nextCursor=result.next;archiveLocked=result.locked===true;renderArchive();
+ try{
+  const result=await rpc({type:'list',before,state:archiveState,query:archiveQuery});
+  if(request!==archiveGeneration)return;
+  if(result.locked&&archiveQuery&&result.rows.length===0){
+   const locked=await rpc({type:'list',before,state:archiveState});
+   if(request!==archiveGeneration)return;
+   if(locked.locked){archiveRows=locked.rows;archiveLoaded=true;nextCursor=locked.next;archiveLocked=true;renderArchive();return;}
+   return loadArchive(before);
+  }
+  archiveRows=result.rows;archiveLoaded=true;nextCursor=result.next;archiveLocked=result.locked===true;renderArchive();
+  if(before){$('archiveResults').hidden=false;$('archiveResults').focus();$('archiveResults').scrollIntoView({block:'start'});}
+ }catch{
+  if(request!==archiveGeneration)return;
+  discardArchive();
+  const text=document.createElement('p'),retry=document.createElement('button');
+  text.textContent=t('archiveLoadError');text.setAttribute('role','status');
+  retry.type='button';retry.className='button secondary';retry.textContent=t('archiveRetry');
+  retry.addEventListener('click',()=>loadArchive(before));$('archiveRows').append(text,retry);
+ }
 }
 const safely=fn=>async()=>{try{await fn();}catch(error){feedback('operationError','error',{error:error.message});}};
 $('refreshArchive')?.addEventListener('click',safely(()=>loadArchive()));$('nextPage')?.addEventListener('click',safely(()=>loadArchive(nextCursor)));
-$('archiveState')?.addEventListener('change',safely(()=>{archiveState=$('archiveState').value;return loadArchive();}));
+$('archiveState')?.addEventListener('change',safely(()=>{archiveState=$('archiveState').value;updateSearchScope();return loadArchive();}));
 $('archiveSearch')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(safely(()=>{archiveQuery=$('archiveSearch').value.trim();return loadArchive();}),250);});
 function pageKey(){return ['overview','labels','storage','archive','backup','diagnostics'].includes(location.hash.slice(1))?location.hash.slice(1):'overview';}
 function updatePageTitle(){if(popup)return;const name=staticText(pageKey());$('currentPage').textContent=name;document.title=`${name} · PitoFacebookFixer`;}
@@ -222,29 +275,52 @@ function navigate(){
  if(key==='diagnostics')refreshTab();
  if(key==='labels')loadLabels();
 }
-addEventListener('hashchange',()=>{navigate();$('mainContent')?.focus({preventScroll:true});});navigate();
+addEventListener('hashchange',()=>{navigate();$('mainContent')?.focus({preventScroll:true});});
+$('skipContent')?.addEventListener('click',event=>{event.preventDefault();$('mainContent').focus();});
 let purgeKind,lastTrigger;
 function openDialog(id,trigger){lastTrigger=trigger;$(id).showModal();}
 function closeDialog(id){$(id).close();lastTrigger?.focus();}
-$('requestClear')?.addEventListener('click',event=>openDialog('clearPanel',event.currentTarget));
+$('requestClear')?.addEventListener('click',event=>{$('clearFeedback').textContent='';openDialog('clearPanel',event.currentTarget);});
 $('cancelClear')?.addEventListener('click',()=>closeDialog('clearPanel'));
 $('confirmClear')?.addEventListener('click',async()=>{
- const button=$('confirmClear');button.disabled=true;
- try{const result=await rpc({type:'clear'});displayStats(result.stats);await loadArchive();closeDialog('clearPanel');feedback('cleared');refreshProtection().catch(()=>{});}catch(error){feedback('operationError','error',{error:error.message});}finally{button.disabled=false;}
+ setDeleting('Clear',true);
+ try{
+  const result=await rpc({type:'clear'});discardArchive();displayStats(result.stats);
+  closeDialog('clearPanel');feedback('cleared');refreshProtection().catch(()=>{});if(pageKey()==='archive')loadArchive();
+ }catch(error){$('clearFeedback').textContent=localizeError(error.message,language);}finally{setDeleting('Clear',false);}
 });
 for(const [id,kind] of [['requestImages','image'],['requestVoice','voice'],['requestVideo','video'],['requestFiles','file']])$(id)?.addEventListener('click',event=>{
  purgeKind=kind;$('purgeDescription').textContent=t(purgeTitles[kind]);lastPurge=null;$('purgeRemoved').checked=false;$('purgeDays').value='0';$('purgeFeedback').textContent='';openDialog('purgePanel',event.currentTarget);
 });
 $('cancelPurge')?.addEventListener('click',()=>closeDialog('purgePanel'));
 $('confirmPurge')?.addEventListener('click',async()=>{
- const button=$('confirmPurge');button.disabled=true;
  try{
   const days=Number($('purgeDays').value);if(!$('purgeDays').value||!Number.isInteger(days)||days<0||days>3650)throw Error(t('invalidDays'));
-  const result=await rpc({type:'purgeMedia',kind:purgeKind,days,includeRemoved:$('purgeRemoved').checked});displayStats(result.stats);await loadArchive();lastPurge=result;renderPurgeResult();
- }catch(error){$('purgeFeedback').textContent=localizeError(error.message,language);}finally{button.disabled=false;}
+  setDeleting('Purge',true);
+  const result=await rpc({type:'purgeMedia',kind:purgeKind,days,includeRemoved:$('purgeRemoved').checked});displayStats(result.stats);lastPurge=result;renderPurgeResult();
+ }catch(error){$('purgeFeedback').textContent=localizeError(error.message,language);}finally{setDeleting('Purge',false);}
 });
 function renderPurgeResult(){if(lastPurge&&$('purgeFeedback'))$('purgeFeedback').textContent=t('purgeDone',{count:lastPurge.files.toLocaleString(locale()),files:t(lastPurge.files===1?'file':'files'),size:(lastPurge.bytes/MiB).toLocaleString(locale(),{minimumFractionDigits:2,maximumFractionDigits:2})});}
-for(const id of ['clearPanel','purgePanel'])$(id)?.addEventListener('cancel',()=>lastTrigger?.focus());
+function setDeleting(kind,active){
+ const lower=kind.toLowerCase(),panel=$(lower+'Panel');
+ panel.dataset.busy=String(active);
+ for(const field of panel.querySelectorAll('button,input'))field.disabled=active;
+ if(active){lastPurge=null;$(lower+'Feedback').textContent=t('deleting');panel.focus();}
+}
+for(const id of ['clearPanel','purgePanel','cleanupPanel'])$(id)?.addEventListener('cancel',event=>{
+ if($(id).dataset.busy==='true')event.preventDefault();else lastTrigger?.focus();
+});
+$('cancelCleanup')?.addEventListener('click',()=>closeDialog('cleanupPanel'));
+$('confirmCleanup')?.addEventListener('click',async()=>{
+ setDeleting('Cleanup',true);
+ try{
+  const previous=lastStats?.evicted;
+  const result=await savePatch({cleanupRemoved:true});
+  if(result.maintenanceError){$('cleanupFeedback').textContent=t('maintenancePending');return;}
+  closeDialog('cleanupPanel');
+  if(previous!=null&&result.stats.evicted>previous)feedback('cleanupDone','saved',{count:(result.stats.evicted-previous).toLocaleString(locale())});
+ }catch(error){$('cleanupFeedback').textContent=localizeError(error.message,language);}finally{setDeleting('Cleanup',false);}
+});
 
 // Backup, browser storage protection and the password lock. Backups run here
 // rather than in the worker so a large archive is streamed instead of messaged.
@@ -298,7 +374,7 @@ for(const [input,button] of [['exportPassword','exportBackup'],['exportConfirm',
 protect('exportBackup','exportStatus',async()=>{
  const password=$('exportPassword').value;
  if(password!==$('exportConfirm').value)throw Error('errPasswordMismatch');
- let labels=null;try{labels=(await rpc({type:'labels'})).labels;}catch{}
+ let labels=null;try{labels=(await rpc({type:'labels',backup:true})).labels;}catch{}
  const {blob,count,skipped,missingFiles}=await createBackup(pageArchive,password,{labels,onProgress:done=>setLine('exportStatus','backupWorking',{count:done.toLocaleString(locale())})});
  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`pito-archive-${new Date().toISOString().slice(0,10)}.pffbak`;link.click();setTimeout(()=>URL.revokeObjectURL(url),120000);
  clearFields('exportPassword','exportConfirm');setLine('exportStatus',skipped?'backupDoneSkipped':missingFiles?'backupDoneMissing':'backupDone',{count:count.toLocaleString(locale()),skipped:skipped.toLocaleString(locale()),files:missingFiles.toLocaleString(locale())},skipped||missingFiles?'error':'saved');
@@ -329,7 +405,7 @@ protect('vaultUnlock','vaultState',async()=>{
  if(vaultStatus.disabling)await migrateVault();
  renderProtection();if(archiveLoaded)await loadArchive();
 });
-protect('vaultLock','vaultState',async()=>{statusLines.delete('vaultState');vaultStatus=await rpc({type:'vaultLock'});renderProtection();if(archiveLoaded)await loadArchive();});
+protect('vaultLock','vaultState',async()=>{statusLines.delete('vaultState');vaultStatus=await rpc({type:'vaultLock'});discardArchive();renderProtection();if(pageKey()==='archive')await loadArchive();});
 protect('vaultDisable','vaultState',async()=>{
  statusLines.delete('vaultState');
  vaultStatus=await rpc({type:'vaultDisable',password:$('vaultDisablePassword').value});clearFields('vaultDisablePassword');
@@ -339,13 +415,15 @@ async function initialize(){
  try{
   displaySettings(await rpc({type:'config'}));feedback('saved');
   const result=await rpc({type:'status'});displaySettings(result);displayStats(result.stats);
+  const limit=new URLSearchParams(location.search).get('limit');
+  if(!popup&&pageKey()==='storage'&&['maxMessages','maxBytes'].includes(limit))fieldFor(limit)?.focus();
  }
  catch(error){feedback('operationError','error',{error:error.message});}
  refreshProtection().catch(error=>feedback('operationError','error',{error:error.message}));
 }
 // Chat labels and folders. The worker owns the data and its write queue; this
 // page edits the two lists. Text saves on change (blur or Enter), not per key.
-let labelData=null;
+let labelData=null,labelAccount=new URLSearchParams(location.search).get('account'),labelRequest=0,labelDraft=null;
 const labelName=category=>category.name||(BUILTIN_NAMES[category.id]?t(BUILTIN_NAMES[category.id]):category.id);
 const LISTS={
  categories:{list:'labelList',status:'labelStatus',add:'addLabel',limit:'labelLimit',max:MAX_CATEGORIES,limitKey:'labelLimit',none:'labelsNone',map:'threads',rpc:'labelCategories'},
@@ -360,7 +438,7 @@ function iconChoices(){
  document.body.append(list);
 }
 function renderList(kind){
- const spec=LISTS[kind],list=$(spec.list);if(!list||!labelData)return;
+ const spec=LISTS[kind],list=$(spec.list);if(!list||!labelData||labelDraft&&list.contains(labelDraft))return;
  const active=document.activeElement,focusId=active?.closest?.('.label-row')?.dataset.id,focusField=active?.dataset?.field||active?.dataset?.action;
  const counts=labelCounts(kind),items=labelData[kind]||[];list.replaceChildren();
  if(!items.length){const empty=document.createElement('p');empty.className='label-empty';empty.textContent=t(spec.none);list.append(empty);}
@@ -398,7 +476,8 @@ function chatList(kind,id){
  for(const [account,map] of Object.entries(labelData[LISTS[kind].map]||{}))for(const [thread,owner] of Object.entries(map)){
   if(owner!==id)continue;
   const item=document.createElement('li'),name=labelData.names?.[account]?.[thread]||t('chatFallback',{id:thread.length>12?thread.slice(-6):thread});
-  const link=document.createElement('a');link.href=`https://www.facebook.com/messages/t/${encodeURIComponent(thread)}/`;link.target='_blank';link.rel='noopener';link.textContent=name;
+  const route=labelData.routes?.[account]?.[thread];
+  const link=document.createElement('a');link.href=route?new URL(route,route.startsWith('/t/')?'https://www.messenger.com':'https://www.facebook.com').href:`https://www.facebook.com/messages/t/${encodeURIComponent(thread)}/`;link.target='_blank';link.rel='noopener';link.textContent=name;
   const out=labelButton('x',t(kind==='categories'?'labelChatRemove':'folderChatRemove',{name}),'unfile');out.dataset.account=account;out.dataset.thread=thread;
   item.append(link,out);box.append(item);
  }
@@ -407,23 +486,35 @@ function chatList(kind,id){
 function renderLabels(){renderList('categories');renderList('folders');}
 async function loadLabels(){
  if(!$('labelList'))return;
- try{labelData=(await rpc({type:'labels'})).labels;renderLabels();}catch(error){$('labelStatus').textContent=t('operationError',{error:localizeError(error.message,language)});}
+ const request=++labelRequest;
+ try{
+  const result=await rpc({type:'labels',account:labelAccount});
+  if(request!==labelRequest)return;
+  labelData=result.labels;labelAccount=result.account;
+  const select=$('labelAccount');select.parentElement.hidden=result.accounts.length<2;
+  if(result.accounts.join()!==[...select.options].map(option=>option.value).join())
+   select.replaceChildren(...result.accounts.map(account=>new Option(account,account)));
+  if(labelAccount)select.value=labelAccount;
+  renderLabels();
+ }catch(error){$('labelStatus').textContent=t('operationError',{error:localizeError(error.message,language)});}
 }
-async function saveList(kind,items){
+$('labelAccount')?.addEventListener('change',event=>{
+ labelAccount=event.target.value;labelData=null;labelDraft=null;openChats.clear();loadLabels();
+});
+async function saveList(kind,change){
  const spec=LISTS[kind];$(spec.status).textContent=t('saving');
- try{labelData=(await rpc({type:spec.rpc,[kind]:items})).labels;renderLabels();$(spec.status).textContent=t('labelsSaved');}
+ try{await rpc({type:spec.rpc,account:labelAccount,...change});await loadLabels();$(spec.status).textContent=t('labelsSaved');}
  catch(error){$(spec.status).textContent=t('saveFailed',{error:localizeError(error.message,language)});await loadLabels();}
 }
 for(const kind of Object.keys(LISTS)){
  const list=$(LISTS[kind].list);if(!list)continue;
+ list.addEventListener('input',event=>{if(['name','icon','color'].includes(event.target.dataset?.field))labelDraft=event.target;});
+ list.addEventListener('focusout',event=>{if(labelDraft===event.target){labelDraft=null;setTimeout(renderLabels,0);}});
  list.addEventListener('change',event=>{
   const field=event.target,row=field.closest?.('.label-row');if(!row||!labelData)return;
   const key=field.dataset.field,value=key==='color'?field.value:field.value.trim();
-  const items=labelData[kind].map(item=>item.id!==row.dataset.id?item:{...item,[key]:value});
-  const edited=items.find(item=>item.id===row.dataset.id);
-  // A name is needed (a pre-0.6 built-in label may stay empty), and so is an icon.
-  if((!edited.name&&!(kind==='categories'&&BUILTIN_NAMES[edited.id]))||(kind==='folders'&&!edited.icon)){renderLabels();return;}
-  saveList(kind,items);
+  if(labelDraft===field)labelDraft=null;
+  saveList(kind,{op:'field',id:row.dataset.id,field:key,value});
  });
  list.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset?.field){event.preventDefault();event.target.blur();event.target.focus();}});
  list.addEventListener('click',event=>{
@@ -438,26 +529,22 @@ for(const kind of Object.keys(LISTS)){
   const row=button?.closest('.label-row');if(!row||!labelData)return;
   if(button.dataset.action==='chats'){const id=row.dataset.id;if(openChats.has(id))openChats.delete(id);else openChats.add(id);renderLabels();list.querySelector(`.label-row[data-id="${id}"] [data-action=chats]`)?.focus();return;}
   const items=[...labelData[kind]],index=items.findIndex(item=>item.id===row.dataset.id);if(index<0)return;
-  if(button.dataset.action==='up'&&index>0){[items[index-1],items[index]]=[items[index],items[index-1]];saveList(kind,items);}
+  if(button.dataset.action==='up'&&index>0)saveList(kind,{op:'up',id:row.dataset.id});
   if(button.dataset.action==='delete'){
    const count=labelCounts(kind)[row.dataset.id]||0,name=kind==='categories'?labelName(items[index]):items[index].name;
    if(count&&!confirm(t(kind==='categories'?'labelDeleteConfirm':'folderDeleteConfirm',{name,count:count.toLocaleString(locale())})))return;
-   items.splice(index,1);saveList(kind,items);
+   saveList(kind,{op:'delete',id:row.dataset.id});
   }
  });
 }
 async function addItem(kind){
  const spec=LISTS[kind];if(!labelData||labelData[kind].length>=spec.max)return;
  try{
-  const result=await rpc({type:'labelEdit',op:kind==='categories'?'createCategory':'createFolder',name:t(kind==='categories'?'labelNew':'folderNew')});
-  labelData=result.labels;renderLabels();
+  const result=await rpc({type:'labelEdit',account:labelAccount,op:kind==='categories'?'createCategory':'createFolder',name:t(kind==='categories'?'labelNew':'folderNew')});
+  await loadLabels();
   const input=$(spec.list).querySelector(`.label-row[data-id="${result.created}"] [data-field="name"]`);input?.focus();input?.select();
  }catch(error){$(spec.status).textContent=t('saveFailed',{error:localizeError(error.message,language)});}
 }
 $('addLabel')?.addEventListener('click',()=>addItem('categories'));
 $('addFolder')?.addEventListener('click',()=>addItem('folders'));
-chrome.storage.onChanged.addListener((changes,area)=>{
- // While a name is being typed, a reload would overwrite it; the change event saves it after.
- if(area==='local'&&changes.chatLabels&&!['name','icon'].includes(document.activeElement?.dataset?.field))loadLabels();
-});
-applyLanguage();applyTheme();initialize();refreshTab();
+navigate();applyLanguage();applyTheme();initialize();refreshTab();

@@ -4,11 +4,11 @@ A Manifest V3 extension for desktop Chrome and Edge that fixes a few everyday an
 
 - **Keep typing focus.** New chat popups can no longer steal the caret while you type.
 - **Fewer automatic refreshes.** Facebook's automatic reloads and redirects to the home page are cancelled where possible, so you keep your place.
-- **Save recalled messages.** Messages are archived locally as they arrive; when someone unsends one, the saved copy is shown inside Facebook's own "unsent" bubble.
+- **Save messages on this device.** The extension archives messages it sees, including ordinary messages before they are recalled. If someone unsends a saved message, its copy can appear inside Facebook’s original bubble.
 - **Unread line.** A red line marks where the unread messages of a chat begin, with a bar that jumps to it.
 - **Chat labels and folders.** Your own labels to filter chats right in Messenger's tab row, and folders that fold several chats into one row.
 
-Everything stays in your browser. There is no backend, no analytics and nothing is uploaded.
+The archive stays in your browser profile. The extension has no backend, analytics, or cloud sync. See the [privacy policy](PRIVACY.md).
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
@@ -28,15 +28,15 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 | Keep typing focus | Blocks every way a newly opened chat takes the caret (focusing its composer, window or header, moving the selection, or blurring your field). Works for chat composers, comments and search, from the moment you click a field, for up to 10 minutes idle. The caret is remembered by character offset, so it stays put when Facebook's editor re-renders text (including Vietnamese input with diacritics). | Clicking elsewhere, Tab or Esc releases it as usual. |
 | Keep auto-opened popups unread | A chat popup Facebook opens by itself (new message while you browse) gets neither the caret nor Messenger's "focused" state, so no read receipt is sent until you click it. Part of the typing-focus switch. | Opening a chat yourself, clicking in it or Tab still marks it read as usual. |
 | Fewer automatic refreshes | Cancels automatic reload/reset navigations on the feed. Visibility and focus events are left untouched so chat popups still mark messages as read. | Messages pages and the login flow are never touched. Facebook can still rebuild the feed in JavaScript, and the browser can still discard the tab. |
-| Save and show recalled messages | Saves text, emoji, photos, voice notes, stickers, GIFs, files and (optionally) videos with sender, reply and up to 5 earlier edits. Recalled messages are restored inside Facebook's own bubble, with a tooltip naming the source. Photos show as a grid with a full-screen viewer (zoom, pan, swipe, download). | Only captures what reaches an open Facebook or Messenger tab. Photos may be previews. Media in chats that were never opened cannot be saved. |
+| Save messages on this device | Saves observed messages, including ordinary messages. Copies can contain text, emoji, photos, voice notes, stickers, GIFs, files and (optionally) videos with sender, reply and up to 5 earlier edits. Recalled messages are restored inside Facebook's own bubble, with a tooltip naming the source. Photos show as a grid with a full-screen viewer (zoom, pan, swipe, download). | Only captures what reaches an open Facebook or Messenger tab. Photos may be previews. Media in chats that were never opened cannot be saved. |
 | Read from Messenger's data (experimental) | Captures messages as Messenger receives them, before they are drawn and in chats that are not open, with exact sender and send time. Read-only. | Depends on Facebook's internal module names; when they change it goes quiet and the on-screen capture keeps working. |
 | Backup and password lock | Export/import an encrypted `.pffbak` file (messages, labels and folders). Optional password lock encrypts the archive at rest. | A forgotten password cannot be recovered; the only way out is to clear the archive. |
 | Unread line (experimental) | Opening a chat shows a red "New messages" line above the first unread message and a jump bar when it is out of view, on facebook.com/messages and in popups. Uses Messenger's own read position. | Depends on Messenger's internal store; if it changes, the line simply does not appear. |
 | Keep tabs loaded (off by default) | Asks Chrome not to unload open Facebook and Messenger tabs, so capture keeps running. | Uses more memory. |
-| Chat labels and folders | Up to 12 labels and 20 folders, created from a tag button on each chat or in Settings. Filters live in Messenger's tab row; folders collapse their chats into one row. | Covers chats Facebook has loaded (plus chats remembered by name). Stored per Facebook account in this browser only. |
+| Chat labels and folders | Up to 12 labels and 20 folders, created from a tag button on each chat or in Settings. Filters live in supported Messenger tab rows, and folders collapse their chats into one row. The native list remains available on unfamiliar layouts. | Covers chats Facebook has loaded (plus chats remembered by name). Stored per Facebook account in this browser only. |
 | Block "seen" on stories | **In development, disabled.** Facebook records story views as usual. | — |
 
-Features default to on until you change them; story blocking is always off. When a page loads, nothing is switched on until the saved settings have been read.
+Message saving and chat labels are on by default. Story blocking is disabled. The extension is unavailable in private browsing. When a page loads, nothing is switched on until the saved settings have been read.
 
 ## The archive
 
@@ -44,7 +44,7 @@ Messages are stored in the extension's own **IndexedDB**, never in Facebook's st
 
 - One record per `[account, thread, messageId]`, so nothing is duplicated or mixed between accounts and chats. Text over 1 KiB is gzip-compressed when that makes it smaller.
 - Default limits: **32 MiB** budget, **20,000 messages**, **30 days** (counted from capture, or from the moment of recall for recalled messages), 16,000 UTF-16 units per message. You can set 2–8192 MiB and 0–3650 days (0 = no age limit), and separate ages for photos and voice notes.
-- When the archive is full, ordinary messages are removed first. Recalled messages are never removed to make room for new captures; whether they may expire is controlled by **Allow cleanup of recalled messages**. If protected messages fill the budget, they are kept and new captures pause.
+- When the archive is full, ordinary messages are removed first. When **Allow cleanup of recalled messages** is on, recalled messages can expire or be removed after ordinary messages to satisfy archive limits. Turn it off to protect recalled messages. If protected messages fill the storage or message limit, new captures pause.
 - If the browser runs out of disk space, the extension first drops photos and files of the oldest ordinary messages (keeping their text), then a few old ordinary messages, then saves the batch as text only, then as recall markers only. Each attempt is one transaction. Below 64 MiB free, new media downloads pause. Settings and the popup show exactly what was dropped.
 - The `unlimitedStorage` permission lets Chrome exempt the archive from the per-extension quota and from automatic eviction. Use **Protect from browser cleanup** (`navigator.storage.persist()`) for extra safety.
 - Cleanup runs on write, when settings open, on browser start and every 30 minutes, in batches of 256 records so new messages are not held up.
@@ -73,7 +73,7 @@ npx playwright install chromium
 npm run build      # bundles src/ and copies extension/ into dist/
 npm test           # unit tests (Node test runner, fake IndexedDB)
 npm run check      # unit tests, build, main browser test, focus and labels
-npm run verify     # everything: unit tests, build, 5 integration rounds and every browser suite
+npm run verify     # everything: unit tests, build, 5 integration rounds and the browser suites listed in the verification script
 npm run package    # build and write release/PitoFacebookFixer-<version>.zip
 ```
 

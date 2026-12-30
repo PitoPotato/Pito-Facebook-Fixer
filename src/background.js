@@ -4,7 +4,7 @@ import { classifySender, senderDiagnostics } from "./sender.js";
 import {MAX_ASSETS,MAX_MESSAGE_MEDIA_BYTES,MAX_VIDEO_BYTES,UPLOAD_CHUNK_BYTES,assetLimit,validMediaDescriptor,decodeBase64,readMedia,detectedMime,mediaUrlKey} from './media.js';
 import { sessionKeys } from "./keys.js";
 import { EXTRA_LANGUAGES } from "./locales/extra/index.js";
-import { LABELS_KEY, normalizeLabels, labelsForAccount, assignThread, assignFolder, replaceCategories, replaceFolders, mergeLabels, rememberNames, createCategory, createFolder, updateFolder, deleteFolder } from "./labels-core.js";
+import { LABELS_KEY, normalizeLabels, normalizeLabelStore, changeLabelAccount, mergeLabelStores, editLabelList, MAX_ACCOUNTS, labelsForAccount, assignThread, assignFolder, replaceCategories, replaceFolders, rememberNames, createCategory, createFolder, updateFolder, deleteFolder } from "./labels-core.js";
 
 const archive = new Archive(undefined, sessionKeys);
 // Shown in diagnostics; follows the manifest so a bug report names the real build.
@@ -50,7 +50,7 @@ function announce(message) {
 // keeps two tabs labelling at once from overwriting each other, without
 // waiting behind a long media transaction.
 let labelChain = Promise.resolve();
-const readLabels = async () => normalizeLabels((await chrome.storage.local.get(LABELS_KEY))[LABELS_KEY]);
+const readLabels = async () => normalizeLabelStore((await chrome.storage.local.get(LABELS_KEY))[LABELS_KEY]);
 // `changed` lets a caller skip the write and the tab broadcast when nothing
 // moved, so a tab saving chat names does not wake every tab for nothing.
 function writeLabels(change, changed = () => true) {
@@ -64,6 +64,12 @@ function writeLabels(change, changed = () => true) {
   labelChain = result.catch(() => {});
   return result;
 }
+const labelView = (store, account) => {
+  const accounts = Object.keys(store.accounts);
+  const selected = account ?? accounts[0] ?? null;
+  const labels = selected == null ? store.unclaimed : store.accounts[selected] || normalizeLabels();
+  return {labels, accounts, account: selected};
+};
 const labelAccount = value => { if (typeof value !== "string" || !/^\d{1,40}$/.test(value)) throw Error("errInvalidRequest"); return value; };
 const exclusive = operation => {
   if (pending >= 16) return Promise.reject(new Error("errBusy"));
@@ -145,25 +151,31 @@ async function dispatch(message, sender) {
   const admin = () => { if (!ownPage) throw new Error("errExtensionOnly"); };
   switch (message.type) {
     case "config": { const current = await configuration(); if (sender.tab?.id != null && current.settings.keepTab) keepTab(sender.tab.id, true); return current; }
-    case "labels": return ownPage && message.account == null ? { labels: await readLabels() } : { labels: labelsForAccount(await readLabels(), labelAccount(message.account)) };
+    case "labels": {
+      const current = await readLabels();
+      if (ownPage) return message.backup ? {labels: current} : labelView(current, message.account == null ? null : labelAccount(message.account));
+      const account = labelAccount(message.account);
+      const store = current.accounts[account] || Object.keys(current.accounts).length >= MAX_ACCOUNTS ? current :
+        await writeLabels(store => store.accounts[account] || Object.keys(store.accounts).length >= MAX_ACCOUNTS ? store :
+          changeLabelAccount(store, account, labels => labels));
+      return {labels: labelsForAccount(labelView(store, account).labels, account)};
+    }
     case "labelAssign": {
       const account = labelAccount(message.account);
       if (message.category != null && typeof message.category !== "string") throw Error("errInvalidRequest");
-      return { labels: labelsForAccount(await writeLabels(labels => assignThread(labels, account, message.thread, message.category)), account) };
+      const next = await writeLabels(store => changeLabelAccount(store, account, labels => assignThread(labels, account, message.thread, message.category)));
+      return {labels: labelsForAccount(next.accounts[account], account)};
     }
     case "labelNames": {
       const account = labelAccount(message.account);
-      let changed = false;
-      const next = await writeLabels(labels => { const out = rememberNames(labels, account, message.names); changed = out !== labels; return out; }, () => changed);
-      return { labels: labelsForAccount(next, account) };
+      const next = await writeLabels(store => changeLabelAccount(store, account, labels => rememberNames(labels, account, message.names, message.routes)));
+      return {labels: labelsForAccount(next.accounts[account], account)};
     }
-    // Facebook tabs can make labels and folders, rename folders, change their
-    // icon and file chats; reordering and bulk edits stay on the settings page.
     case "labelEdit": {
       const account = message.account == null && ownPage ? null : labelAccount(message.account);
       const text = value => value == null || typeof value === "string" ? value : (() => { throw Error("errInvalidRequest"); })();
       let created = null;
-      const next = await writeLabels(labels => {
+      const next = await writeLabels(store => changeLabelAccount(store, account, labels => {
         switch (message.op) {
           case "createCategory": { const out = createCategory(labels, text(message.name)); created = out.id;
             return account && message.thread ? assignThread(out.labels, account, message.thread, out.id) : out.labels; }
@@ -174,18 +186,29 @@ async function dispatch(message, sender) {
           case "assignFolder": if (!account) throw Error("errInvalidRequest"); return assignFolder(labels, account, message.thread, text(message.folder));
           default: throw Error("errInvalidRequest");
         }
-      });
-      return { created, labels: account ? labelsForAccount(next, account) : next };
+      }));
+      return {created, ...(ownPage ? labelView(next, account) : {labels: labelsForAccount(next.accounts[account], account)})};
     }
-    case "labelCategories": admin(); return { labels: await writeLabels(labels => replaceCategories(labels, message.categories)) };
+    case "labelCategories":
+    case "labelFolders": {
+      admin();
+      const account = message.account == null ? null : labelAccount(message.account);
+      const kind = message.type === "labelCategories" ? "categories" : "folders";
+      const next = await writeLabels(store => changeLabelAccount(store, account, labels =>
+        message.op ? editLabelList(labels, kind, message) :
+          kind === "categories" ? replaceCategories(labels, message.categories) : replaceFolders(labels, message.folders)));
+      return labelView(next, account);
+    }
     case "labelImport": {
       admin();
       let chats = 0;
-      const labels = await writeLabels(current => { const out = mergeLabels(current, message.labels); chats = out.chats; return out.labels; });
-      return { labels, chats };
+      const store = await writeLabels(current => { const out = mergeLabelStores(current, message.labels); chats = out.chats; return out.labels; });
+      return {...labelView(store, null), chats};
     }
-    case "labelFolders": admin(); return { labels: await writeLabels(labels => replaceFolders(labels, message.folders)) };
-    case "openLabels": await chrome.tabs.create({ url: chrome.runtime.getURL("options.html#labels") }); return {};
+    case "openLabels": {
+      const account = labelAccount(message.account);
+      await chrome.tabs.create({url: chrome.runtime.getURL("options.html?account=" + account + "#labels")}); return {};
+    }
     case "assetUpload": return receiveUpload(message, sender);
     case "assetUploadDiscard": {
       for (const id of Array.isArray(message.uploads) ? message.uploads.slice(0, 64) : []) if (uploads.get(id)?.owner === uploadOwner(sender)) uploads.delete(id);
