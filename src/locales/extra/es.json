@@ -161,6 +161,8 @@
 "vaultSealingState":"Sellando mensajes anteriores… Mantén esta página abierta o vuelve más tarde; continúa en segundo plano.",
 "emptySearchDone":"Sin resultados",
 "emptySearchDoneHelp":"Se buscó en todo el archivo. Prueba con otras palabras.",
+"errArchiveOpen":"No se pudieron abrir los mensajes guardados. Cierra las demás pestañas de Facebook y de ajustes e inténtalo de nuevo.",
+"errImportCleared":"Se eliminó todo durante la importación, así que esta se detuvo.",
 "errVaultChanged":"El bloqueo con contraseña cambió durante la importación. Vuelve a importar.",
 "errVaultDamaged":"Algunos mensajes no se pudieron abrir, así que el bloqueo sigue activo para protegerlos. Vaciar el archivo los elimina junto con el bloqueo.",
 "archiveDamagedRow":"Este mensaje guardado no se puede abrir.",

@@ -38,8 +38,9 @@ export async function mediaUrlKey(value) {
 }
 export function cleanFileName(value) {
   if(typeof value!=='string')return undefined;
-  const name=value.replace(/[\x00-\x1f\x7f<>:"/\\|?*]+/g,'_').replace(/^\.+/,'').trim().slice(0,160);
-  return name||undefined;
+  // Direction marks can make "gpj.exe" display as "exe.jpg"; Windows reserves some names and drops trailing dots.
+  const name=value.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/[\x00-\x1f\x7f<>:"/\\|?*]+/g,'_').replace(/^\.+/,'').trim().slice(0,160).replace(/[. ]+$/,'');
+  return /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])\s*(?:\.|$)/i.test(name)?`_${name}`:name||undefined;
 }
 export function encodeBase64(bytes) {
   let value='';for(let i=0;i<bytes.length;i+=32768)value+=String.fromCharCode(...bytes.subarray(i,i+32768));

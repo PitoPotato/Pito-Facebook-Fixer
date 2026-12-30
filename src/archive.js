@@ -9,6 +9,9 @@ const SEARCH_SCAN_PLAIN = 4000, SEARCH_SCAN_SEALED = 400, MAINTENANCE_SLICE = 25
 export const isQuotaError = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
 const MESSAGE_SHARE = 0.2;
 const QUOTA_FREE_MIN = 8 * 1024 * 1024, QUOTA_NOTICE_MS = 15 * 60000;
+// Less room than this cannot take even a short message.
+const MIN_ROOM = 4096;
+const QUOTA_SCAN_SLICE = 256, QUOTA_RESCAN_MS = 30000;
 const LIST_STATES = new Set(['removed','vanished','normal','all']);
 const request = req => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
@@ -50,8 +53,17 @@ const purged = (record,text) => !text&&!!record.purgedKinds?.length;
 const sealedRow = record => !!record.seal;
 const hasSealedPart = record => sealedRow(record) || !!record.metaBox || (record.assets || []).some(a => a.seal) || (record.history || []).some(e => e.seal);
 const assetKeyName = asset => `${asset.kind}:${asset.position??0}`;
+// The settings a cleanup depends on. A running cleanup stops when they change.
+export const retentionPolicy = settings => ['maxBytes','maxMessages','retentionDays','cleanupRemoved',...MEDIA_KINDS.map(kind => `${kind}RetentionDays`)].map(key => settings[key]).join(',');
 // Identifies the lock a record would be sealed for; the "migrating" flag is not part of it.
 const vaultIdentity = record => record ? `${record.disabling === true}|${Array.from(record.publicKey).join(",")}` : "none";
+// One message never takes more than a fifth of the archive budget. A large video
+// would otherwise push out every older capture, and with them every chance of
+// restoring those messages when they are recalled.
+function fileLimits(assets,settings){
+  const total=list=>list.reduce((sum,asset)=>sum+assetSize(asset),0),videos=total(assets.filter(a=>a.kind==='video')),all=total(assets);
+  return assets.length<=MAX_ASSETS&&videos<=MAX_VIDEO_BYTES&&all-videos<=MAX_MESSAGE_MEDIA_BYTES&&all<=Math.floor((settings.maxBytes||Infinity)*MESSAGE_SHARE);
+}
 function withoutPlain(asset){const {plain,...stored}=asset;return stored;}
 
 export async function pack(text) {
@@ -94,8 +106,10 @@ const memoryKeys = () => { let value=null; return { get:async()=>value, set:asyn
 export class Archive {
   constructor(name = "pito-message-archive-v1", keys = memoryKeys()) { this.name = name; this.keys = keys; this.vaultCache = undefined; }
   async open() {
-    if (!this.dbPromise) this.dbPromise = new Promise((resolve, reject) => {
+    if (this.dbPromise) return this.dbPromise;
+    const opening = new Promise((resolve, reject) => {
       const req = indexedDB.open(this.name, 5);
+      let blocked = false;
       req.onupgradeneeded = () => {
         const store = req.result.objectStoreNames.contains("messages") ? req.transaction.objectStore("messages") :
           req.result.createObjectStore("messages", { keyPath: ["account", "thread", "id"] });
@@ -108,12 +122,19 @@ export class Archive {
         if (!req.result.objectStoreNames.contains("meta")) req.result.createObjectStore("meta");
       };
       req.onsuccess = () => {
-        req.result.onversionchange = () => { req.result.close(); this.dbPromise = null; };
-        resolve(req.result);
+        const db = req.result;
+        if (blocked) { db.close(); return; }
+        const forget = () => { if (this.dbPromise === opening) this.dbPromise = null; };
+        db.onclose = forget;
+        db.onversionchange = () => { db.close(); forget(); };
+        resolve(db);
       };
-      req.onerror = () => { this.dbPromise = null; reject(req.error); };
+      req.onblocked = () => { blocked = true; reject(Error('errArchiveOpen')); };
+      req.onerror = () => reject(req.error);
     });
-    return this.dbPromise;
+    this.dbPromise = opening;
+    try { return await opening; }
+    catch { if (this.dbPromise === opening) this.dbPromise = null; throw Error('errArchiveOpen'); }
   }
   async vaultHandle(fresh = false) {
     if (this.vaultCache !== undefined && !fresh) return this.vaultCache;
@@ -234,8 +255,9 @@ export class Archive {
       let bytes;
       try { bytes = await openAsset(vault.privateKey, asset); }
       catch (error) { if (!skipUnreadable) throw error; missingFiles++; continue; }
-      const { seal: assetSeal, plainSize, ...stored } = asset;
-      assets.push({ ...stored, blob: new Blob([bytes], { type: asset.mime }), digest: await sealedDigest(vault.privateKey, assetSeal), ...(names[assetKeyName(asset)] ? { name: names[assetKeyName(asset)] } : {}) });
+      const { seal: assetSeal, plainSize, nameBox, ...stored } = asset;
+      const name = nameBox ? await openJson(vault.privateKey, nameBox) : names[assetKeyName(asset)];
+      assets.push({ ...stored, blob: new Blob([bytes], { type: asset.mime }), digest: await sealedDigest(vault.privateKey, assetSeal), ...(name ? { name } : {}) });
     }
     const history = [];
     for (const entry of record.history || []) {
@@ -247,7 +269,7 @@ export class Archive {
       ...(record.assets ? { assets } : {}), ...(record.history ? { history } : {}), ...(Object.keys(meta).length || record.meta ? { meta: { ...(record.meta || {}), ...meta } } : {}) };
   }
   async openRecord(record, vault) {
-    if (hasSealedPart(record) && !vault?.privateKey) return { locked: true, text: '', history: [], meta: {}, names: {} };
+    if (!vault?.privateKey && (vault || hasSealedPart(record))) return { locked: true, text: '', history: [], meta: {}, names: {} };
     const open = (data, seal) => seal ? openBytes(vault.privateKey, data, seal) : data;
     const text = await unpack({ data: await open(record.data, record.seal), codec: record.codec }), history = [];
     for (const entry of record.history || []) history.push({ text: await unpack({ data: await open(entry.data, entry.seal), codec: entry.codec }), at: entry.at });
@@ -256,45 +278,60 @@ export class Archive {
   }
   // One record that cannot be opened is shown as damaged instead of failing the whole list.
   async presentRecord(record, vault) {
-    let opened;
-    try { opened = await this.openRecord(record, vault); }
+    let opened, assets = [];
+    try {
+      opened = await this.openRecord(record, vault);
+      if (!opened.locked) for (const asset of record.assets || []) {
+        const name = asset.nameBox ? await openJson(vault.privateKey, asset.nameBox) : asset.name || opened.names[assetKeyName(asset)];
+        assets.push(assetSummary({ ...asset, name }, assets.length));
+      }
+    }
     catch { opened = { locked: false, damaged: true, text: '', history: [], meta: {}, names: {} }; }
     return { account: record.account, thread: record.thread, id: record.id, capturedAt: record.capturedAt, removedAt: record.removedAt,
       ...(record.removal ? { removal: record.removal } : {}), ...(record.editedAt ? { editedAt: record.editedAt } : {}),
       ...(record.sentAt ? { sentAt: record.sentAt } : {}), ...(record.senderId ? { senderId: record.senderId } : {}),
       senderName: opened.meta.senderName, replyText: opened.meta.replyText, history: opened.history,
       text: opened.text, locked: opened.locked, ...(opened.damaged ? { damaged: true } : {}), mediaPurged: !opened.locked && !opened.damaged && purged(record, opened.text), kind: record.kind, truncated: record.truncated,
-      assets: opened.locked || opened.damaged ? [] : (record.assets || []).map((asset, index) => assetSummary({ ...asset, name: asset.name || opened.names[assetKeyName(asset)] }, index)) };
+      assets: opened.damaged ? [] : assets };
+  }
+  // Seals each new file separately so a missing album position can be added
+  // without opening the saved message or its details.
+  async sealIncomingAsset(asset, vault) {
+    if (asset.name) { asset.nameBox = await sealJson(vault.publicKey, asset.name); delete asset.name; }
+    Object.assign(asset, await sealAsset(vault.publicKey, asset.plain, asset.digest, ASSET_CHUNK_BYTES));
   }
   // Seals everything that is about to change. Runs before the write transaction.
-  // Seals everything that is about to change. Runs before the write transaction.
-  // A record is always entirely sealed or entirely plain: an observation of a
-  // record that migration has not reached yet is written plain, and sealed later.
+  // A record already saved but not sealed yet stays plain until the sealing pass
+  // reaches it; while locked, only files it does not have yet can be added.
   async prepareSealed(prepared, vault, sealing) {
     const db = await this.open(), store = db.transaction("messages").objectStore("messages");
     for (const item of prepared) if (!item.removed) item.previous = (await findRecord(store, item)).old;
     for (const item of prepared) {
       if (item.removed) continue;
       const old = item.previous;
-      // While locked, or while the lock is being removed, a sealed copy stays as it is.
-      if (old && hasSealedPart(old) && (!vault.privateKey || !sealing)) { item.lockedOut = true; continue; }
+      if (old && sealing && !vault.privateKey) {
+        item.appendOnly = true;
+        const positions = new Set((old.assets || []).map((asset, index) => assetKeyName({ ...asset, position: asset.position ?? index })));
+        item.assets = item.assets.filter(asset => !positions.has(assetKeyName(asset)));
+        for (const asset of item.assets) await this.sealIncomingAsset(asset, vault);
+        continue;
+      }
+      if (old && hasSealedPart(old) && !sealing) { item.lockedOut = true; continue; }
       if (!sealing || (old && !sealedRow(old))) continue;
       let before;
       try { before = old ? await this.openRecord(old, vault) : { meta: {}, names: {} }; item.previousDigest = old ? await sealedDigest(vault.privateKey, old.seal) : null; }
       catch { item.lockedOut = true; continue; }
       Object.assign(item, await sealBytes(vault.publicKey, item.data, item.textDigest));
-      const names = { ...before.names };
       for (const asset of item.assets) {
         const existing = (old?.assets || []).find(a => a.kind === asset.kind && (a.position ?? 0) === asset.position);
         if (existing && assetSize(existing) >= asset.plain.byteLength) { asset.redundant = true; continue; }
-        if (asset.name) { names[assetKeyName(asset)] = asset.name; delete asset.name; }
-        Object.assign(asset, await sealAsset(vault.publicKey, asset.plain, asset.digest, ASSET_CHUNK_BYTES));
+        await this.sealIncomingAsset(asset, vault);
       }
       item.assets = item.assets.filter(asset => !asset.redundant);
       // Details only ever accumulate: a later observation never erases a name or reply.
       const merged = { ...before.meta };
       for (const [key, value] of Object.entries(item.meta)) if (value && !merged[key]) merged[key] = value;
-      if (Object.keys(names).length) merged.names = names;
+      if (Object.keys(before.names).length) merged.names = before.names;
       const previous = JSON.stringify({ ...before.meta, ...(Object.keys(before.names).length ? { names: before.names } : {}) });
       if (Object.keys(merged).length) item.metaBox = await sealJson(vault.publicKey, merged);
       item.metaChanged = JSON.stringify(merged) !== previous;
@@ -352,38 +389,29 @@ export class Archive {
         }
         // A locked archive cannot compare with its sealed copy; keep that copy.
         if(item.lockedOut)continue;
+        if(item.appendOnly){if(old&&!old.removedAt)this.appendFiles(old,item,stats,store,settings);continue;}
         // Never combine sealed and plain parts in one record.
         if(old&&hasSealedPart(old)!==!!item.seal)continue;
         if(stats.capacityBlocked&&settings.cleanupRemoved===false){stats.rejected++;continue;}
         if(old?.removedAt)continue;
         // A rerender or a failed re-download can temporarily omit media while
         // leaving the caption. Never erase an already captured binary then.
-        const assets=(old?.assets||[]).map((a,index)=>({...a,position:a.position??index,capturedAt:a.capturedAt??old.capturedAt}));
+        const assets=(old?.assets||[]).map((a,index)=>({...a,position:a.position??index,capturedAt:a.capturedAt??old.capturedAt})),savedAssets=assets.slice();
         let assetsChanged=false;
         for(const incoming of item.assets){
           if(old?.purgedKinds?.includes(incoming.kind))continue;
           const index=assets.findIndex(a=>a.kind===incoming.kind&&(a.position??0)===incoming.position);
           // A later render can be a smaller preview; only a larger copy replaces.
-          if(index<0){assets.push(incoming);assetsChanged=true;}
-          else if(assetSize(incoming)>assetSize(assets[index])){assets[index]=incoming;assetsChanged=true;}
+          if(index<0||assetSize(incoming)>assetSize(assets[index])){
+            const next=index<0?[...assets,incoming]:assets.with(index,incoming);
+            // Files already saved stay; a new or larger one that does not fit is left out.
+            if(!fileLimits(next,settings)){stats.rejected++;continue;}
+            assets.splice(0,assets.length,...next);assetsChanged=true;
+          }
           // Remember the source of a file saved by an older version.
           else if(incoming.urlKey&&!assets[index].urlKey&&assetSize(incoming)===assetSize(assets[index])){assets[index].urlKey=incoming.urlKey;assetsChanged=true;}
         }
         assets.sort((a,b)=>(a.position??0)-(b.position??0));
-        let combined=0,videoBytes=0;
-        for(let i=0;i<assets.length;i++){
-          if(assets[i].kind==='video')videoBytes+=assetSize(assets[i]);else combined+=assetSize(assets[i]);
-          if(i>=MAX_ASSETS||combined>MAX_MESSAGE_MEDIA_BYTES||videoBytes>MAX_VIDEO_BYTES){assets.splice(i);break;}
-        }
-        // One message never takes more than a fifth of the archive budget. A
-        // large video would otherwise push out every older capture, and with
-        // them every chance of restoring those messages when they are recalled.
-        // Files already saved stay; only new, too-large ones are left out.
-        const share=Math.floor((settings.maxBytes||Infinity)*MESSAGE_SHARE);
-        for(let total=assets.reduce((sum,a)=>sum+assetSize(a),0),i=assets.length-1;i>=0&&total>share;i--){
-          if(!assets[i].plain)continue;
-          total-=assetSize(assets[i]);assets.splice(i,1);assetsChanged=assets.some(a=>a.plain);stats.rejected++;
-        }
         if(!old&&!item.hasText&&!assets.length)continue;
         // A record written earlier in this same batch is compared with that write.
         const batchDigest=old&&batchDigests.get(JSON.stringify([old.account,old.thread,old.id]));
@@ -409,9 +437,9 @@ export class Archive {
         const history=old&&!sameText&&oldHasText?
           [...(old.history||[]),{data:old.data,codec:old.codec,...(old.seal?{seal:old.seal}:{}),at:old.editedAt||old.capturedAt}].slice(-MAX_EDIT_HISTORY):old?.history;
         const details=item.metaBox?{metaBox:item.metaBox}:old?.metaBox?{metaBox:old.metaBox}:item.seal?{}:this.mergedMeta(old,item);
-        const record = {
+        const build = files => { const record = {
           account: item.account, thread: old?.thread || item.thread, id: item.id, ...text,
-          ...(assets.length?{assets:assets.map(withoutPlain)}:{}),...(history?.length?{history}:{}),...(item.kind==='emoji'?{kind:'emoji'}:{}),
+          ...(files.length?{assets:files.map(withoutPlain)}:{}),...(history?.length?{history}:{}),...(item.kind==='emoji'?{kind:'emoji'}:{}),
           ...(old?.purgedKinds?{purgedKinds:old.purgedKinds}:{}),...details,
           ...(item.senderId||old?.senderId?{senderId:item.senderId||old.senderId}:{}),...(item.sentAt||old?.sentAt?{sentAt:item.sentAt||old.sentAt}:{}),
           ...(old&&!sameText?{editedAt:now}:old?.editedAt?{editedAt:old.editedAt}:{}),
@@ -421,11 +449,15 @@ export class Archive {
         record.expiresAt=expiry(record,settings);
         // Payload budget includes a conservative allowance for keys/indexes.
         // Browser database files and WAL overhead are not precisely measurable here.
-        record.bytes = recordBytes(record);
+        record.bytes = recordBytes(record); return record; };
+        let record = build(assets);
         // Protected records never make room for a new capture. Refuse before
-        // writing if even evicting every eligible record could not fit it.
-        if(settings.cleanupRemoved===false&&(stats.removedBytes+record.bytes>settings.maxBytes||stats.removed>=settings.maxMessages)){
-          stats.rejected++;stats.capacityBlocked=true;continue;
+        // writing if even evicting every eligible record could not fit it, but
+        // keep the text of a message whose new files are what does not fit.
+        if(settings.cleanupRemoved===false){
+          const room=()=>stats.removedBytes+record.bytes<=settings.maxBytes&&stats.removed<settings.maxMessages;
+          if(!room()&&assetsChanged&&(old?!sameText:item.hasText))record=build(savedAssets);
+          if(!room()){stats.rejected++;continue;}
         }
         stats.bytes += record.bytes - (old?.bytes || 0);
         if (!old) stats.count++;
@@ -443,6 +475,19 @@ export class Archive {
       try { tx.abort(); } catch {}
       await done.catch(() => {}); throw error;
     }
+  }
+  // Adds files a locked record does not have yet. They were sealed with the
+  // public key, so nothing saved earlier has to be opened, replaced or compared.
+  appendFiles(old,item,stats,store,settings) {
+    const assets=(old.assets||[]).map((a,index)=>({...a,position:a.position??index})),count=assets.length,previous=old.bytes;
+    for(const incoming of item.assets){
+      if(old.purgedKinds?.includes(incoming.kind)||assets.some(a=>assetKeyName(a)===assetKeyName(incoming)))continue;
+      if(!fileLimits([...assets,incoming],settings)||(settings.cleanupRemoved===false&&stats.removedBytes+old.bytes+assetSize(incoming)>settings.maxBytes)){stats.rejected++;continue;}
+      assets.push(incoming);
+    }
+    if(assets.length===count)return;
+    old.assets=assets.sort((a,b)=>a.position-b.position).map(withoutPlain);
+    old.bytes=recordBytes(old);stats.bytes+=old.bytes-previous;store.put(old);
   }
   mergedMeta(old,item) {
     const merged={};
@@ -467,7 +512,10 @@ export class Archive {
       req.onerror = () => reject(req.error);
       req.onsuccess = () => { const c = req.result; if (!c) return resolve(); if(!protectedRow(c.value,settings))remove(c); c.continue(); };
     });
-    const targetBytes = Math.floor(settings.maxBytes * 0.95), targetCount = Math.floor(settings.maxMessages * 0.95);
+    // Freeing a little extra avoids cleaning up on every write. Recalled messages
+    // that are never cleaned can leave less than that; half of the rest is freed then.
+    const goal = (max, kept) => Math.max(Math.floor(max * 0.95), settings.cleanupRemoved === false ? Math.floor((max + Math.min(kept, max)) / 2) : 0);
+    const targetBytes = goal(settings.maxBytes, stats.removedBytes), targetCount = goal(settings.maxMessages, stats.removed);
     const fits = () => stats.bytes <= targetBytes && stats.count <= targetCount;
     const evict = eligible => new Promise((resolve, reject) => {
       const req = store.index("capturedAt").openCursor();
@@ -485,8 +533,7 @@ export class Archive {
       if (!fits() && settings.cleanupRemoved !== false) await evict(row => row.removedAt);
     }
     stats.bytes = Math.max(0, stats.bytes); stats.removedBytes=Math.max(0,stats.removedBytes); stats.lastCleanup = now;
-    if(settings.cleanupRemoved!==false||!stats.removed)stats.capacityBlocked=false;
-    if(settings.cleanupRemoved===false&&(stats.removedBytes>=settings.maxBytes||stats.removed>=settings.maxMessages))stats.capacityBlocked=true;
+    stats.capacityBlocked=settings.cleanupRemoved===false&&stats.removed>0&&(stats.removedBytes+MIN_ROOM>settings.maxBytes||stats.removed>=settings.maxMessages);
   }
   // One bounded transaction of the retention scan. Records are rewritten only
   // when something about them actually changed.
@@ -612,8 +659,12 @@ export class Archive {
     const db = await this.open();
     for (const mode of ["files", "messages"]) {
       if (mode === "messages") { if (!messageTarget) break; target = messageTarget; }
+      // Nothing was left to free a moment ago: do not walk the archive again for every new message.
+      if (now - (this.emptyScans?.[mode] ?? -Infinity) < QUOTA_RESCAN_MS) continue;
       let after = null;
-      for (let round = 0; round < 64 && result.freedBytes < target; round++) {
+      while (result.freedBytes < target) {
+        // Counted into the result only once the transaction has committed.
+        const step = { freedBytes: 0, freedMessages: 0, freedFiles: 0 };
         const tx = db.transaction(["messages", "meta"], "readwrite"), done = finished(tx), store = tx.objectStore("messages"), meta = tx.objectStore("meta");
         let scanned = 0, last = null;
         try {
@@ -623,19 +674,19 @@ export class Archive {
             req.onerror = () => reject(req.error);
             req.onsuccess = () => {
               const c = req.result;
-              if (!c || result.freedBytes >= target || scanned >= 64) return resolve();
+              if (!c || result.freedBytes + step.freedBytes >= target || scanned >= QUOTA_SCAN_SLICE) return resolve();
               scanned++; last = c.key;
               const row = c.value;
               if (!row.removedAt && !keep.has(`${row.account}|${row.id}`)) {
                 if (mode === "files" && row.assets?.length) {
                   const previous = row.bytes || 0;
                   row.purgedKinds = [...new Set([...(row.purgedKinds || []), ...row.assets.map(asset => asset.kind)])];
-                  result.freedFiles += row.assets.length; stats.mediaPurged += row.assets.length;
+                  step.freedFiles += row.assets.length; stats.mediaPurged += row.assets.length;
                   delete row.assets; row.bytes = recordBytes(row);
-                  stats.bytes += row.bytes - previous; result.freedBytes += previous - row.bytes;
+                  stats.bytes += row.bytes - previous; step.freedBytes += previous - row.bytes;
                   c.update(row);
                 } else if (mode === "messages") {
-                  c.delete(); result.freedBytes += row.bytes || 0; result.freedMessages++;
+                  c.delete(); step.freedBytes += row.bytes || 0; step.freedMessages++;
                   stats.count--; stats.bytes -= row.bytes || 0; stats.evicted++;
                 }
               }
@@ -644,13 +695,14 @@ export class Archive {
           });
           stats.bytes = Math.max(0, stats.bytes); stats.count = Math.max(0, stats.count); stats.lastCleanup = now;
           meta.put(stats, "stats"); await done;
+          for (const key of Object.keys(step)) result[key] += step[key];
         } catch (error) {
           try { tx.abort(); } catch {} await done.catch(() => {});
           // Rewriting without the files needs a little space too; deleting does not.
-          if (mode === "files" && isQuotaError(error)) break;
+          if (mode === "files" && (isQuotaError(error) || isQuotaError(tx.error))) break;
           throw error;
         }
-        if (!last || scanned < 64) break;
+        if (!last || scanned < QUOTA_SCAN_SLICE) { if (result.freedBytes < target) this.emptyScans = { ...this.emptyScans, [mode]: now }; break; }
         after = last;
       }
     }
@@ -713,11 +765,11 @@ export class Archive {
     const db=await this.open(),store=db.transaction('messages').objectStore('messages');
     let record=await request(store.get([account,thread,id]));
     if(!record){const matches=await request(store.index('aliases').getAll(JSON.stringify([account,id]),2));if(matches.length===1)record=matches[0];}
-    const asset=record?.assets?.[index];
+    const asset=record?.assets?.[index],vault=await this.vaultHandle();
+    if(vault&&!vault.privateKey)throw Error('errLocked');
     if(!asset||(!record.removedAt&&!any)||record.expiresAt<=Date.now()||offset>assetSize(asset))throw Error('errMediaGone');
     let data;
     if(asset.seal){
-      const vault=await this.vaultHandle();
       if(!vault?.privateKey)throw Error('errLocked');
       data=offset>=asset.plainSize?new Uint8Array():await openAssetChunk(vault.privateKey,asset,offset);
     }
@@ -728,17 +780,21 @@ export class Archive {
   // the password is forgotten, since nothing sealed remains to protect.
   async clear() {
     const db = await this.open(), tx = db.transaction(["messages", "meta"], "readwrite"), done = finished(tx);
-    tx.objectStore("messages").clear(); tx.objectStore("meta").put(emptyStats(), "stats"); tx.objectStore("meta").delete("vault"); await done;
+    tx.objectStore("messages").clear(); tx.objectStore("meta").put(emptyStats(), "stats"); tx.objectStore("meta").delete("vault");
+    // An import still running in another page sees this and stops.
+    tx.objectStore("meta").put(crypto.randomUUID(), "clearedEpoch"); await done;
     await this.keys.clear(); this.vaultCache = undefined;
   }
+  async clearedEpoch() { const db = await this.open(); return (await request(db.transaction("meta").objectStore("meta").get("clearedEpoch"))) ?? null; }
   async capturePolicy({account,thread,id},settings) {
     if(![account,thread,id].every(validId)||!/^\d+$/.test(account))throw Error('errInvalidMessageId');
     const db=await this.open();let record=await request(db.transaction('messages').objectStore('messages').get([account,thread,id]));
     if(record&&record.expiresAt<=Date.now()&&!protectedRow(record,settings))record=null;
     const stats=await this.stats(),vault=await this.vaultHandle();
-    return {allowed:settings.archive&&!stats.capacityBlocked&&!record?.removedAt&&!(record&&sealedRow(record)&&!vault?.privateKey),
+    // Locked: files the record does not have yet can still be added, nothing else.
+    return {allowed:settings.archive&&!stats.capacityBlocked&&!record?.removedAt,...(record&&vault&&!vault.privateKey?{appendOnly:true}:{}),
       skipKinds:[...new Set([...(record?.purgedKinds||[]),...(record?.assets||[]).filter(a=>a.kind==='voice').map(a=>a.kind)])],
-      assets:(record?.assets||[]).map(a=>({kind:a.kind,position:a.position??0,size:assetSize(a),urlKey:a.urlKey}))};
+      assets:(record?.assets||[]).map((a,index)=>({kind:a.kind,position:a.position??index,size:assetSize(a),urlKey:a.urlKey}))};
   }
   async purgeMedia(kind,days,includeRemoved,settings,now=Date.now()) {
     if(!MEDIA_KINDS.includes(kind)||!Number.isInteger(days)||days<0||days>3650||typeof includeRemoved!=='boolean')throw Error('errInvalidCleanup');
@@ -775,14 +831,16 @@ export class Archive {
   // and never evicts one: anything that does not fit is reported instead.
   // The options page imports while the worker may change the lock. If the lock
   // changes between sealing and writing, the batch is prepared again.
-  async importRecords(entries, settings, now = Date.now()) {
+  // `epoch` identifies the archive the import started on: once everything has
+  // been deleted, an import that is still running must not bring messages back.
+  async importRecords(entries, settings, now = Date.now(), epoch) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const outcome = await this.importAttempt(entries, settings, now);
+      const outcome = await this.importAttempt(entries, settings, now, epoch);
       if (outcome) return outcome;
     }
     throw Error('errVaultChanged');
   }
-  async importAttempt(entries, settings, now) {
+  async importAttempt(entries, settings, now, epoch) {
     const result = { imported: 0, duplicates: 0, rejected: 0, expired: 0 }, vault = await this.vaultHandle(true);
     const sealing = !!vault && vault.record.disabling !== true, prepared = [];
     for (const { json, binaries } of entries) {
@@ -801,8 +859,22 @@ export class Archive {
     try {
       const store = tx.objectStore("messages"), meta = tx.objectStore("meta"), stats = await loadStats(meta, store);
       if (vaultIdentity(await request(meta.get("vault"))) !== vaultIdentity(vault?.record)) { tx.abort(); await done.catch(() => {}); this.vaultCache = undefined; return null; }
+      if (epoch !== undefined && ((await request(meta.get("clearedEpoch"))) ?? null) !== epoch) throw Error('errImportCleared');
       for (const record of prepared) {
-        if (await request(store.getKey([record.account, record.thread, record.id]))) { result.duplicates++; continue; }
+        const local = await request(store.get([record.account, record.thread, record.id]));
+        if (local) {
+          result.duplicates++;
+          // The backup knows this message was recalled; the local text stays as it is.
+          if (record.removedAt && !local.removedAt) {
+            const previous = local.bytes;
+            local.removedAt = record.removedAt; if (record.removal) local.removal = record.removal;
+            const aliases = [...new Set([...(local.aliases || []), ...(record.aliases || [])])].slice(-4);
+            if (aliases.length) { local.aliases = aliases; local.aliasKeys = aliases.map(id => JSON.stringify([local.account, id])); }
+            local.expiresAt = expiry(local, settings); local.bytes = recordBytes(local);
+            stats.bytes += local.bytes - previous; stats.removed++; stats.removedBytes += local.bytes; store.put(local);
+          }
+          continue;
+        }
         if (stats.bytes + record.bytes > settings.maxBytes || stats.count >= settings.maxMessages) { result.rejected++; continue; }
         store.put(record); stats.count++; stats.bytes += record.bytes; result.imported++;
         if (record.removedAt) { stats.removed++; stats.removedBytes += record.bytes; }

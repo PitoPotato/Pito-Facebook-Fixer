@@ -11,6 +11,25 @@ const create=()=>new Archive(`media-${crypto.randomUUID()}`);
 const message=(id,assets)=>({account:'10001',thread:'by-message-id',id,text:'',assets,token:'pff-1'});
 const removed=(id,extra={})=>({...message(id),removed:true,...extra});
 
+test('download names strip bidi controls and stay safe on Windows after truncation',()=>{
+  assert.equal(cleanFileName('report\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069.png'), 'report.png');
+  for(const name of ['CON','nul.txt','COM1.log','lpt9','AUX .png','LPT\u00b2.pdf','PRN','CONIN$','CONOUT$']){
+    assert.equal(cleanFileName(name), '_'+name);
+  }
+  assert.equal(cleanFileName('photo.jpg . . '), 'photo.jpg');
+  assert.equal(cleanFileName('a'.repeat(159)+'.x'), 'a'.repeat(159));
+});
+
+test('a larger album photo that would exceed the message limit keeps all saved copies',async()=>{
+  const db=create(),id='mid.album-limit',settings={...DEFAULTS,maxBytes:128*1024*1024},size=5*1024*1024;
+  const photo=(bytes,position)=>{const data=new Uint8Array(bytes);data.set(png);return {kind:'image',data,position};};
+  await db.ingest([message(id,[photo(size,0),photo(size,1),photo(size,2)])],settings);
+  assert.deepEqual((await db.list({state:'all'})).rows[0].assets.map(a=>a.size),[size,size,size]);
+  await db.ingest([message(id,[photo(7*1024*1024,0)])],settings);
+  const [restored]=await db.ingest([removed(id)],settings);
+  assert.deepEqual(restored.assets.map(a=>a.size),[size,size,size]);
+});
+
 test('emoji image alt can represent single, joined, flags and keycap emoji without accepting ordinary alt text',()=>{
   for(const text of ['😀','👨‍👩‍👧‍👦','🇻🇳','👍🏽','1️⃣'])assert.equal(emojiOnly(text),true,text);
   for(const text of ['', 'Open photo','Sent','Xin chào 😀','123'])assert.equal(emojiOnly(text),false,text);

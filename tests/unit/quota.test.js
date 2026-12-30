@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Archive, isQuotaError } from "../../src/archive.js";
-import { DEFAULTS } from "../../src/shared.js";
+import { DEFAULTS, MiB } from "../../src/shared.js";
 
 // fake-indexeddb has no storage limit. This stands in for a full disk: while
 // `full` says so, a write throws the same error Chrome raises.
@@ -80,4 +80,71 @@ test("other errors are not mistaken for a full disk", async () => {
     await assert.rejects(() => db.ingestSafely([text("mid.x")], DEFAULTS), { name: "DataError" });
     db.ingest = original;
   } finally { full = null; }
+});
+
+test("quota cleanup scans past thousands of recalls and skips a recent empty scan", async () => {
+  const db = create(), now = Date.now(), connection = await db.open();
+  const tx = connection.transaction(["messages", "meta"], "readwrite"), store = tx.objectStore("messages"), meta = tx.objectStore("meta");
+  const row = { account: "10001", thread: "20002", capturedAt: now - 1000, removedAt: now, bytes: 1000 };
+  for (let i = 0; i < 5000; i++) store.put({ ...row, id: `mid.recalled.${i}` });
+  meta.put({ count: 5000, removed: 5000, bytes: 5000000, removedBytes: 5000000 }, "stats");
+  meta.put(1, "policyVersion");
+  await new Promise(resolve => { tx.oncomplete = resolve; });
+  await db.ingest([photo("mid.last")], DEFAULTS, now);
+  let scans = 0;
+  const open = IDBIndex.prototype.openCursor;
+  IDBIndex.prototype.openCursor = function (...args) {
+    if (this.name === "capturedOrder") scans++;
+    return open.apply(this, args);
+  };
+  try {
+    const freed = await db.freeSpace(MiB, now);
+    assert.equal(freed.freedFiles, 1);
+    assert.ok(freed.freedBytes > 0);
+    assert.equal((await db.freeSpace(0, now, new Set(), MiB)).freedMessages, 1);
+    assert.equal((await db.stats()).removed, 5000);
+    await db.freeSpace(MiB, now);
+    const previous = scans;
+    await db.freeSpace(MiB, now + 1);
+    assert.equal(scans, previous);
+  } finally { IDBIndex.prototype.openCursor = open; }
+});
+
+test("an aborted quota cleanup reports only committed bytes and files", async () => {
+  const db = create();
+  await db.ingest([photo("mid.photo")], DEFAULTS);
+  const before = await db.stats();
+  const update = IDBCursor.prototype.update;
+  IDBCursor.prototype.update = function (...args) {
+    const req = update.apply(this, args), tx = this.source.objectStore.transaction;
+    req.addEventListener("success", () => {
+      tx.abort();
+      tx.error = new DOMException("Synthetic disk-full abort", "QuotaExceededError");
+    });
+    return req;
+  };
+  try {
+    assert.deepEqual(await db.freeSpace(MiB), { freedBytes: 0, freedMessages: 0, freedFiles: 0 });
+    assert.equal((await db.stats()).bytes, before.bytes);
+    assert.equal((await db.list({ state: "all" })).rows[0].assets.length, 1);
+  } finally { IDBCursor.prototype.update = update; }
+});
+
+test("an oversized capture keeps the text and leaves room for later small messages", async () => {
+  const db = create(), settings = { ...DEFAULTS, maxBytes: 2 * MiB, cleanupRemoved: false };
+  const large = size => { const data = new Uint8Array(size); data.set(png); return [{ kind: "image", data }]; };
+  for (let i = 0; i < 5; i++) {
+    const id = `mid.protected.${i}`;
+    await db.ingest([text(id, { assets: large(400000) }), recall(id)], settings);
+  }
+  const before = await db.stats();
+  assert.equal(before.removed, 5);
+  await db.ingest([text("mid.large", { assets: large(200000) }), text("mid.file-only", { text: "", assets: large(200000) })], settings);
+  await db.ingest([text("mid.small")], settings);
+  const rows = (await db.list({ state: "all" })).rows;
+  assert.equal(rows.find(row => row.id === "mid.large")?.text, "tin mid.large");
+  assert.deepEqual(rows.find(row => row.id === "mid.large").assets, []);
+  assert.ok(rows.some(row => row.id === "mid.small"));
+  assert.ok(!rows.some(row => row.id === "mid.file-only"));
+  assert.equal((await db.stats()).capacityBlocked, false);
 });

@@ -129,7 +129,7 @@ async function validEntry({ json, payload }) {
 }
 export async function restoreBackup(archive, file, passphrase, settings, { onProgress = () => {} } = {}) {
   if (!validPassword(passphrase)) throw Error("errPasswordShort");
-  const opened = await openHeader(file, passphrase);
+  const epoch = await archive.clearedEpoch(), opened = await openHeader(file, passphrase);
   // Verify the entire file before the first write: a truncated or tampered
   // backup must not leave a half-imported archive behind.
   let seen = 0, ended = false, labels = null;
@@ -145,7 +145,7 @@ export async function restoreBackup(archive, file, passphrase, settings, { onPro
   let batch = [], batchBytes = 0, done = 0;
   const flush = async () => {
     if (!batch.length) return;
-    const outcome = await archive.importRecords(batch, settings);
+    const outcome = await archive.importRecords(batch, settings, Date.now(), epoch);
     for (const key of Object.keys(outcome)) result[key] += outcome[key];
     batch = []; batchBytes = 0;
   };

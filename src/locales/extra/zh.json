@@ -161,6 +161,8 @@
 "vaultSealingState":"正在封存较早的消息… 请保持此页面打开或稍后再来，它会在后台继续。",
 "emptySearchDone":"没有匹配结果",
 "emptySearchDoneHelp":"已搜索整个存档。请尝试其他关键词。",
+"errArchiveOpen":"无法打开已保存的消息。请关闭其他 Facebook 和设置标签页，然后重试。",
+"errImportCleared":"导入过程中所有内容已被删除，因此导入已停止。",
 "errVaultChanged":"导入过程中密码锁发生了变化。请重新导入。",
 "errVaultDamaged":"部分消息无法打开，因此密码锁保持开启以保护它们。清空存档会将它们连同密码锁一并删除。",
 "archiveDamagedRow":"无法打开这条已保存的消息。",

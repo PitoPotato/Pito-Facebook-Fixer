@@ -1,17 +1,19 @@
 import "fake-indexeddb/auto";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULTS } from "../../src/shared.js";
+import { Archive } from "../../src/archive.js";
+import { DAY, DEFAULTS } from "../../src/shared.js";
 
 const id="abcdefghijklmnopabcdefghijklmnop";
-let receive,startup,installed;
+let receive,startup,installed,alarm;
+const notifications=[];
 let persisted={settings:{...DEFAULTS},settingsRevision:0};const storageListeners=[],session={};
 globalThis.chrome={
-  runtime:{id,getURL:path=>`chrome-extension://${id}/${path}`,sendMessage:async()=>{},
+  runtime:{id,getURL:path=>`chrome-extension://${id}/${path}`,sendMessage:async message=>{notifications.push(message);},
     onMessage:{addListener:fn=>{receive=fn;}},onInstalled:{addListener:fn=>{installed=fn;}},onStartup:{addListener:fn=>{startup=fn;}}},
   storage:{onChanged:{addListener:fn=>storageListeners.push(fn)},local:{get:async()=>structuredClone(persisted),set:async values=>{const changes={};for(const [key,value] of Object.entries(values)){changes[key]={oldValue:persisted[key],newValue:value};persisted[key]=structuredClone(value);}for(const listener of storageListeners)listener(changes,'local');},setAccessLevel:async()=>{}},
     session:{get:async key=>({[key]:session[key]}),set:async values=>{Object.assign(session,values);},remove:async key=>{delete session[key];}}},
-  tabs:{query:async()=>[],sendMessage:async()=>{}},alarms:{create:async()=>{},onAlarm:{addListener:()=>{}}},
+  tabs:{query:async()=>[],sendMessage:async()=>{}},alarms:{create:async()=>{},onAlarm:{addListener:fn=>{alarm=fn;}}},
 };
 await import("../../src/background.js");
 const owner={id,url:`chrome-extension://${id}/options.html`,origin:`chrome-extension://${id}`};
@@ -176,4 +178,90 @@ test('cleanup does not hold the queue: a capture commits while a long cleanup is
   const captured=await rpc({type:'observe',items:[{account:'10001',thread:'20002',id:'mid.during',token:'pff-1',text:'giữa lúc dọn'}]});
   assert.equal(captured.ok,true);assert.equal(cleaned,false,'the capture finished before the whole cleanup');
   assert.equal((await cleaning).maintenanceError,null);
+});
+
+for (const entry of ["save", "status", "startup", "alarm", "final step"]) {
+  test(`superseded retention stops at the next queued step (${entry})`, async () => {
+    await rpc({type:"clear"},owner);
+    const old = { ...DEFAULTS, retentionDays: entry === "save" || entry === "final step" ? 0 : 1 };
+    persisted.settings = old;
+    const now = Date.now(), db = new Archive();
+    await db.ingest([item, { ...item, removed: true }], { ...old, retentionDays: 0 }, now - 2 * DAY);
+    const original = Archive.prototype.maintain, finish = Archive.prototype.finishMaintenance;
+    let enter, release, complete, staleFinals = 0;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const gate = new Promise(resolve => { release = resolve; });
+    const completed = new Promise(resolve => { complete = resolve; });
+    Archive.prototype.maintain = function (config, at, force, schedule) {
+      if (config.retentionDays !== 1) return original.call(this, config, at, force, schedule);
+      let step = 0;
+      return original.call(this, config, at, force, async work => {
+        if (++step === (entry === "final step" ? 2 : 1)) { enter(); await gate; }
+        return schedule(work);
+      }).finally(complete);
+    };
+    Archive.prototype.finishMaintenance = function (config, ...args) {
+      if (config.retentionDays === 1) staleFinals++;
+      return finish.call(this, config, ...args);
+    };
+    try {
+      let request;
+      if (entry === "startup") startup();
+      else if (entry === "alarm") alarm({name:"archive-cleanup"});
+      else if (entry === "status") request = rpc({type:"status"},owner);
+      else request = rpc({type:"save",settings:{retentionDays:1}},owner);
+      await entered;
+      assert.equal((await rpc({type:"save",settings:{retentionDays:0}},owner)).stats.removed,1);
+      release();
+      await completed;
+      if (request) assert.equal((await request).ok,true);
+      assert.equal(staleFinals,0);
+      assert.equal((await rpc({type:"list",state:"removed"},owner)).rows.length,1);
+      assert.equal((await db.rawBatch()).rows[0].expiresAt,Number.MAX_SAFE_INTEGER);
+    } finally {
+      release();
+      Archive.prototype.maintain = original;
+      Archive.prototype.finishMaintenance = finish;
+    }
+  });
+}
+
+test("archive and label changes notify other extension pages", async () => {
+  const run = async (message, type = "archiveChanged") => {
+    notifications.length = 0;
+    assert.equal((await rpc(message, owner)).ok, true, message.type);
+    assert.ok(notifications.some(event => event.type === type), message.type);
+  };
+  await run({type:"clear"});
+  await run({type:"vaultEnable",password:"test password"});
+  await run({type:"vaultLock"});
+  await run({type:"vaultUnlock",password:"test password"});
+  await run({type:"vaultDisable",password:"test password"});
+  await run({type:"vaultMigrate"});
+  await run({type:"purgeMedia",kind:"image",days:0,includeRemoved:false});
+  await run({type:"archiveImported"});
+  await run({type:"save",settings:{retentionDays:42}});
+  await run({type:"labelFolders",folders:[{id:"fixture",name:"Fixture"}]},"labelsUpdate");
+});
+
+test("startup and archive requests fail promptly while an IndexedDB upgrade is blocked, then recover", async () => {
+  const original = globalThis.indexedDB;
+  globalThis.indexedDB = new IDBFactory();
+  const previous = await new Promise((resolve, reject) => {
+    const open = indexedDB.open(new Archive().name, 1);
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  const consoleError = console.error;
+  console.error = () => {};
+  // Use a fresh worker against the isolated database, while an old connection
+  // still holds the version that needs to be upgraded.
+  try {
+    await import("../../src/background.js?blocked");
+    startup();
+    const result = await Promise.race([rpc({type:"status"},owner), new Promise(resolve => setTimeout(resolve, 500, "waiting"))]);
+    assert.deepEqual(result, {ok:false,error:"errArchiveOpen",code:undefined,diagnostics:undefined});
+    previous.close();
+    assert.equal((await rpc({type:"status"},owner)).ok,true);
+  } finally { previous.close(); globalThis.indexedDB = original; console.error = consoleError; }
 });

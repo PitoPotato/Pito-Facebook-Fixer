@@ -79,6 +79,52 @@ test("the unlocked key does not survive into a fresh session", async () => {
   assert.equal((await reopened.vaultUnlock(PASSWORD)).unlocked, true);
   assert.equal((await reopened.list({ state: "all" })).rows[0].text, "Bí mật tuyệt đối");
 });
+test("an interrupted sealing pass hides plain text and file chunks after restart", async () => {
+  const db = create(), id = "mid.unsealed";
+  await db.ingest([message(id, { assets: [{ kind: "image", data: png }] }), remove(id)], DEFAULTS);
+  await db.vaultEnable(PASSWORD);
+  const restarted = new Archive(db.name);
+  assert.equal((await restarted.vaultStatus()).sealing, true);
+  for (const row of [(await restarted.listRemoved())[0], (await restarted.ingest([remove(id)], DEFAULTS))[0]]) {
+    assert.equal(row.locked, true);
+    assert.equal(row.text, "");
+    assert.deepEqual(row.assets, []);
+  }
+  await assert.rejects(() => restarted.assetChunk({ ...message(id), index: 0 }), /errLocked/);
+  await restarted.vaultUnlock(PASSWORD);
+  assert.equal((await restarted.listRemoved())[0].text, message(id).text);
+});
+test("a locked archive appends only missing file positions, including before sealing finishes", async () => {
+  const db = create(), old = "mid.unsealed", sealed = "mid.sealed";
+  const first = { kind: "image", data: png, position: 0 };
+  await db.ingest([message(old, { assets: [first] })], DEFAULTS);
+  await db.vaultEnable(PASSWORD);
+  await db.ingest([message(sealed, { assets: [first] })], DEFAULTS);
+  await db.vaultLock();
+  for (const id of [old, sealed]) {
+    const policy = await db.capturePolicy(message(id), DEFAULTS);
+    assert.equal(policy.allowed, true);
+    assert.equal(policy.appendOnly, true);
+    assert.deepEqual(policy.assets.map(asset => [asset.kind, asset.position]), [["image", 0]]);
+    const late = { kind: "file", data: png, position: 1, name: "late.png" };
+    const larger = { ...first, data: Uint8Array.from([...png, 1]) };
+    await db.ingest([message(id, { text: "Ignore this edit", assets: [larger, late, late] }), remove(id)], DEFAULTS);
+  }
+  for (const row of await raw(db)) {
+    assert.equal(row.assets.length, 2);
+    assert.ok(row.assets[1].seal);
+    assert.equal(row.assets[1].name, undefined);
+  }
+  await sealAll(db);
+  await db.vaultUnlock(PASSWORD);
+  for (const row of await db.listRemoved()) {
+    assert.equal(row.text, message(row.id).text);
+    assert.deepEqual(row.assets.map(asset => [asset.size, asset.name]), [[png.length, undefined], [png.length, "late.png"]]);
+  }
+  await db.vaultBeginDisable(PASSWORD);
+  await sealAll(db);
+  assert.ok((await raw(db)).every(row => row.assets[1].name === "late.png"));
+});
 test("weak passwords are refused and a lock cannot be replaced by enabling twice", async () => {
   const db = create();
   await assert.rejects(() => db.vaultEnable("short"), /errPasswordShort/);

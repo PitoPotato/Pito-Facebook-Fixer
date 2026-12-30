@@ -161,6 +161,8 @@
 "vaultSealingState":"Scellement des messages plus anciens… Gardez cette page ouverte ou revenez plus tard ; l’opération continue en arrière-plan.",
 "emptySearchDone":"Aucun résultat",
 "emptySearchDoneHelp":"Toute l’archive a été parcourue. Essayez d’autres mots.",
+"errArchiveOpen":"Impossible d’ouvrir les messages enregistrés. Fermez les autres onglets Facebook et de réglages, puis réessayez.",
+"errImportCleared":"Tout a été supprimé pendant l’importation, qui s’est donc arrêtée.",
 "errVaultChanged":"Le verrouillage par mot de passe a changé pendant l’importation. Relancez l’importation.",
 "errVaultDamaged":"Certains messages n’ont pas pu être ouverts, le verrouillage reste donc actif pour les protéger. Vider l’archive les supprime avec le verrouillage.",
 "archiveDamagedRow":"Ce message enregistré ne peut pas être ouvert.",

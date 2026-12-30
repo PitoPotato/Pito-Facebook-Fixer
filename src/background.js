@@ -1,4 +1,4 @@
-import { Archive } from "./archive.js";
+import { Archive, retentionPolicy } from "./archive.js";
 import { DEFAULTS, MAX_BATCH, messageMeta, normalizeSettings, validId } from "./shared.js";
 import { classifySender, senderDiagnostics } from "./sender.js";
 import {MAX_ASSETS,MAX_MESSAGE_MEDIA_BYTES,MAX_VIDEO_BYTES,UPLOAD_CHUNK_BYTES,assetLimit,validMediaDescriptor,decodeBase64,readMedia,detectedMime,mediaUrlKey} from './media.js';
@@ -41,6 +41,11 @@ async function broadcast(message) {
   const tabs = await chrome.tabs.query({ url: ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"] });
   await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, message)));
 }
+// Facebook tabs and any open settings page both show what is saved.
+function announce(message) {
+  chrome.runtime.sendMessage({ type: message.type === "labelsUpdate" ? "labelsUpdate" : "archiveChanged" }).catch(() => {});
+  return broadcast(message);
+}
 // Chat labels live apart from settings and the archive. Their own short queue
 // keeps two tabs labelling at once from overwriting each other, without
 // waiting behind a long media transaction.
@@ -53,7 +58,7 @@ function writeLabels(change, changed = () => true) {
     const current = await readLabels(), next = change(current);
     if (next === current || !changed()) return next;
     await chrome.storage.local.set({ [LABELS_KEY]: next });
-    broadcast({ type: "labelsUpdate" }).catch(() => {});
+    announce({ type: "labelsUpdate" }).catch(() => {});
     return next;
   });
   labelChain = result.catch(() => {});
@@ -72,6 +77,13 @@ async function patient(operation) {
     catch (error) { if (error.message !== "errBusy") throw error; await new Promise(resolve => setTimeout(resolve, 100)); }
   }
 }
+// A long cleanup must not go on applying rules the person has since changed.
+// Settings are written through the same queue, so checking here is exact.
+const SUPERSEDED = "superseded";
+const maintain = (config, force = false) => archive.maintain(config, Date.now(), force, work => patient(async () => {
+  if (retentionPolicy(await settings()) !== retentionPolicy(config)) throw Error(SUPERSEDED);
+  return work();
+})).catch(error => { if (error.message !== SUPERSEDED) throw error; return archive.stats(); });
 const uploadOwner = sender => sender.tab?.id ?? "extension";
 function pruneUploads(now = Date.now()) { for (const [id, upload] of uploads) if (now - upload.at > UPLOAD_TTL) uploads.delete(id); }
 const uploadedBytes = () => [...uploads.values()].reduce((sum, upload) => sum + upload.bytes.byteLength, 0);
@@ -170,7 +182,7 @@ async function dispatch(message, sender) {
         for(const descriptor of item.media){
           // An upload that will not be used is released now rather than at its timeout.
           const release=()=>{if(descriptor.upload&&uploads.get(descriptor.upload)?.owner===uploadOwner(sender))uploads.delete(descriptor.upload);};
-          if(descriptor.skip||!policy.allowed||lowSpace||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)){release();continue;}
+          if(descriptor.skip||!policy.allowed||lowSpace||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)||(policy.appendOnly&&policy.assets.some(entry=>entry.kind===descriptor.kind&&entry.position===(descriptor.position??0)))){release();continue;}
           try{
             if(!validMediaDescriptor(descriptor,sender.origin||new URL(sender.url).origin)||descriptor.error)throw Error('errInvalidMedia');
             const limit=assetLimit(descriptor.kind,config,descriptor.subtype);
@@ -209,7 +221,7 @@ async function dispatch(message, sender) {
       // Reading through the queue keeps a startup migration ordered before this;
       // the cleanup itself yields between slices so captures are not held up.
       const current=await patient(configuration);
-      return { ...current, stats: await withDisk(await archive.maintain(current.settings,Date.now(),false,patient)), sourceBuild: SOURCE_BUILD };
+      return { ...current, stats: await withDisk(await maintain(current.settings)), sourceBuild: SOURCE_BUILD };
     }
     case 'capturePolicy': {
       const policy=await archive.capturePolicy(message,await settings());
@@ -219,7 +231,7 @@ async function dispatch(message, sender) {
     case 'purgeMedia': {
       admin();
       const result=await archive.purgeMedia(message.kind,message.days,message.includeRemoved,await settings());
-      await broadcast({type:'archiveChanged'});await notifyStats();return result;
+      await announce({type:'archiveChanged'});await notifyStats();return result;
     }
     case "save": {
       admin();
@@ -229,12 +241,12 @@ async function dispatch(message, sender) {
         const settingsRevision=Math.max(Date.now(),previous.settingsRevision+1);
         // storage.onChanged below tells every Facebook tab, once.
         await chrome.storage.local.set({ settings: config,settingsRevision });
-        return {config,settingsRevision,policyChanged:['maxBytes','maxMessages','retentionDays','cleanupRemoved','imageRetentionDays','voiceRetentionDays','videoRetentionDays','fileRetentionDays'].some(key=>config[key]!==previous.settings[key])};
+        return {config,settingsRevision,policyChanged:retentionPolicy(config)!==retentionPolicy(previous.settings)};
       });
       let maintenanceError=null;
       if(policyChanged){
-        try{await archive.maintain(config,Date.now(),true,patient);}catch(error){maintenanceError=error.message;}
-        await broadcast({type:'archiveChanged'});
+        try{await maintain(config,true);}catch(error){maintenanceError=error.message;}
+        await announce({type:'archiveChanged'});
       }
       await notifyStats();
       return { settings: config,settingsRevision,maintenanceError, stats: await withDisk(await archive.stats()) };
@@ -251,7 +263,7 @@ async function dispatch(message, sender) {
       admin();
       await archive.clear();
       await chrome.storage.local.set({ archiveEpoch: Date.now() });
-      await broadcast({ type: "archiveCleared" });
+      await announce({ type: "archiveCleared" });
       await notifyStats();
       return { stats: await withDisk(await archive.stats()) };
     }
@@ -261,31 +273,37 @@ async function dispatch(message, sender) {
       const status = await archive.vaultEnable(message.password);
       // Older records are sealed in the background even if the page closes now.
       setTimeout(() => sealRemaining().catch(console.error), 0);
+      await announce({ type: "archiveChanged" });
       return status;
     }
     case "vaultUnlock": {
       admin();
       const status = await archive.vaultUnlock(message.password);
-      await broadcast({ type: "archiveChanged" });
+      await announce({ type: "archiveChanged" });
       return status;
     }
     case "vaultLock": {
       admin();
       const status = await archive.vaultLock();
-      await broadcast({ type: "archiveChanged" });
+      await announce({ type: "archiveChanged" });
       return status;
     }
-    case "vaultDisable": admin(); return archive.vaultBeginDisable(message.password);
+    case "vaultDisable": {
+      admin();
+      const status = await archive.vaultBeginDisable(message.password);
+      await announce({ type: "archiveChanged" });
+      return status;
+    }
     case "vaultMigrate": {
       admin();
       const after = Array.isArray(message.after) && message.after.length === 3 && message.after.every(validId) ? message.after : null;
       const slice = await archive.vaultSlice(after);
-      if (slice.done) { await notifyStats(); await broadcast({ type: "archiveChanged" }); }
+      if (slice.done) { await notifyStats(); await announce({ type: "archiveChanged" }); }
       return { ...slice, vault: await archive.vaultStatus() };
     }
     case "archiveImported": {
       admin();
-      await broadcast({ type: "archiveChanged" });
+      await announce({ type: "archiveChanged" });
       await notifyStats();
       return { stats: await withDisk(await archive.stats()) };
     }
@@ -315,7 +333,7 @@ async function initialize() {
   await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
   await chrome.alarms.create("archive-cleanup", { periodInMinutes: 30 });
 }
-const startUp = () => exclusive(initialize).then(async () => { await archive.maintain(await settings(), Date.now(), false, patient); await sealRemaining(); }).catch(console.error);
+const startUp = () => exclusive(initialize).then(async () => { await maintain(await settings()); await sealRemaining(); }).catch(console.error);
 chrome.runtime.onInstalled.addListener(startUp);
 chrome.runtime.onStartup.addListener(startUp);
 // Optional: ask Chrome's Memory Saver not to unload Facebook tabs, because a
@@ -337,5 +355,5 @@ async function sealRemaining() {
   do { after = (await patient(() => archive.vaultStatus().then(status => status.enabled && !status.disabling && status.sealing ? archive.vaultSlice(after) : { next: null }))).next; } while (after);
 }
 chrome.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name === "archive-cleanup") (async () => {const before=await archive.stats();const after=await archive.maintain(await settings(),Date.now(),false,patient);if(after.mediaPurged!==before.mediaPurged||after.evicted!==before.evicted)await broadcast({type:'archiveChanged'});await notifyStats();await sealRemaining();})().catch(console.error);
+  if (alarm.name === "archive-cleanup") (async () => {const before=await archive.stats();const after=await maintain(await settings());if(after.mediaPurged!==before.mediaPurged||after.evicted!==before.evicted)await announce({type:'archiveChanged'});await notifyStats();await sealRemaining();})().catch(console.error);
 });

@@ -161,6 +161,8 @@
 "vaultSealingState":"Lacrando mensagens antigas… Mantenha esta página aberta ou volte depois; o processo continua em segundo plano.",
 "emptySearchDone":"Nenhum resultado",
 "emptySearchDoneHelp":"Todo o arquivo foi pesquisado. Tente outras palavras.",
+"errArchiveOpen":"Não foi possível abrir as mensagens salvas. Feche as outras abas do Facebook e de configurações e tente novamente.",
+"errImportCleared":"Tudo foi excluído durante a importação, por isso ela foi interrompida.",
 "errVaultChanged":"O bloqueio por senha mudou durante a importação. Tente importar novamente.",
 "errVaultDamaged":"Algumas mensagens não puderam ser abertas, então o bloqueio continua ativo para protegê-las. Limpar o arquivo remove essas mensagens e o bloqueio.",
 "archiveDamagedRow":"Esta mensagem salva não pode ser aberta.",

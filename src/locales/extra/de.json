@@ -161,6 +161,8 @@
 "vaultSealingState":"Ältere Nachrichten werden versiegelt… Lass diese Seite offen oder komm später wieder; es läuft im Hintergrund weiter.",
 "emptySearchDone":"Keine Treffer",
 "emptySearchDoneHelp":"Das ganze Archiv wurde durchsucht. Versuche andere Wörter.",
+"errArchiveOpen":"Gespeicherte Nachrichten konnten nicht geöffnet werden. Schließe andere Facebook- und Einstellungs-Tabs und versuche es erneut.",
+"errImportCleared":"Während des Imports wurde alles gelöscht, daher wurde der Import beendet.",
 "errVaultChanged":"Die Passwortsperre hat sich während des Imports geändert. Importiere erneut.",
 "errVaultDamaged":"Einige Nachrichten ließen sich nicht öffnen, daher bleibt die Sperre zu ihrem Schutz aktiv. Das Leeren des Archivs entfernt sie samt Sperre.",
 "archiveDamagedRow":"Diese gespeicherte Nachricht lässt sich nicht öffnen.",

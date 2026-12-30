@@ -161,6 +161,8 @@
 "vaultSealingState":"Menyegel pesan lama… Biarkan halaman ini terbuka atau kembali nanti; proses berlanjut di latar belakang.",
 "emptySearchDone":"Tidak ada hasil",
 "emptySearchDoneHelp":"Seluruh arsip sudah dicari. Coba kata lain.",
+"errArchiveOpen":"Pesan tersimpan tidak dapat dibuka. Tutup tab Facebook dan pengaturan lainnya, lalu coba lagi.",
+"errImportCleared":"Semua data dihapus selama impor, jadi impor dihentikan.",
 "errVaultChanged":"Kunci kata sandi berubah selama impor. Coba impor lagi.",
 "errVaultDamaged":"Beberapa pesan tidak dapat dibuka, jadi kunci tetap aktif untuk melindunginya. Mengosongkan arsip akan menghapusnya beserta kuncinya.",
 "archiveDamagedRow":"Pesan tersimpan ini tidak dapat dibuka.",

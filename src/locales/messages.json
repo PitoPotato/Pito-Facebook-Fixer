@@ -161,6 +161,8 @@
   "vaultSealingState":{"en":"Sealing older messages… Keep this page open or come back later; it continues in the background.","vi":"Đang niêm phong các tin cũ… Có thể giữ trang này hoặc quay lại sau; việc này tiếp tục chạy nền."},
   "emptySearchDone":{"en":"No matches","vi":"Không có kết quả"},
   "emptySearchDoneHelp":{"en":"The whole archive was searched. Try other words.","vi":"Đã tìm trong toàn bộ kho. Hãy thử từ khác."},
+  "errArchiveOpen":{"en":"Saved messages could not be opened. Close other Facebook and settings tabs, then try again.","vi":"Không mở được kho tin đã lưu. Hãy đóng các tab Facebook và cài đặt khác rồi thử lại."},
+  "errImportCleared":{"en":"Everything was deleted during the import, so the import stopped.","vi":"Toàn bộ tin đã bị xóa trong lúc nhập nên việc nhập đã dừng."},
   "errVaultChanged":{"en":"The password lock changed during the import. Try importing again.","vi":"Khóa bằng mật khẩu đã thay đổi trong lúc nhập. Hãy nhập lại."},
   "errVaultDamaged":{"en":"Some messages could not be opened, so the lock stays on to protect them. Clearing the archive removes them and the lock.","vi":"Có tin không mở được nên khóa vẫn được giữ để bảo vệ chúng. Xóa toàn bộ kho sẽ gỡ các tin đó cùng khóa."},
   "archiveDamagedRow":{"en":"This saved message can’t be opened.","vi":"Không mở được bản lưu này."},

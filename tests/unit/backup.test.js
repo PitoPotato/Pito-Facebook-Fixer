@@ -23,6 +23,44 @@ async function filled() {
 const asFile = blob => new File([blob], "backup.pffbak");
 async function fileBytes(blob) { return new Uint8Array(await blob.arrayBuffer()); }
 
+test("clear cancels the remaining batches of an import from another page", async () => {
+  const source = create(), worker = create(), page = new Archive(worker.name);
+  await source.ingest(Array.from({ length: 17 }, (_, i) => message(`mid.${i}`)), DEFAULTS);
+  const { blob } = await createBackup(source, PASSWORD);
+  const importRecords = page.importRecords.bind(page);
+  let batches = 0;
+  page.importRecords = async (...args) => {
+    const result = await importRecords(...args);
+    if (++batches === 1) {
+      assert.equal((await worker.stats()).count, 16);
+      await worker.clear();
+    }
+    return result;
+  };
+  await assert.rejects(() => restoreBackup(page, asFile(blob), PASSWORD, DEFAULTS), /errImportCleared/);
+  assert.equal((await worker.stats()).count, 0);
+  assert.equal((await restoreBackup(worker, asFile(blob), PASSWORD, DEFAULTS)).imported, 17);
+});
+
+test("an imported recall updates the local copy's state, aliases, expiry and counters", async () => {
+  const source = create(), target = create(), now = Date.now(), id = "mid.same", alias = "mid.tombstone";
+  await source.ingest([message(id), { ...remove(id), vanished: true, tombstoneId: alias }], DEFAULTS, now - DAY);
+  const { blob } = await createBackup(source, PASSWORD);
+  await target.ingest([message(id, { text: "Local edit" })], DEFAULTS, now);
+  const before = await target.stats();
+  const settings = { ...DEFAULTS, retentionDays: 3 };
+  const result = await restoreBackup(target, asFile(blob), PASSWORD, settings);
+  assert.deepEqual(result, { imported: 0, duplicates: 1, rejected: 0, expired: 0, invalid: 0 });
+  const [row] = (await target.rawBatch()).rows, stats = await target.stats();
+  assert.equal(row.removedAt, now - DAY);
+  assert.equal(row.removal, "vanished");
+  assert.equal(row.expiresAt, now + 2 * DAY);
+  assert.deepEqual(row.aliases, [alias]);
+  assert.deepEqual([stats.count, stats.removed, stats.bytes, stats.removedBytes], [before.count, 1, row.bytes, row.bytes]);
+  const [restored] = await target.ingest([remove(alias)], settings, now);
+  assert.equal(restored.text, "Local edit");
+});
+
 test("export, clear and import returns the same text, media, history, metadata and account separation", async () => {
   const db = await filled(), { blob, count } = await createBackup(db, PASSWORD);
   assert.equal(count, 2);
