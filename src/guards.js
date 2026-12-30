@@ -251,7 +251,16 @@ export function installPopupGuard(config, count, { modules = () => window.requir
   if (/(^|\.)messenger\.com$/.test(location.hostname)) return;
   const focus = HTMLElement.prototype.focus, blur = HTMLElement.prototype.blur;
   let chosen = null, deliberate = null, sequential = null, focusEvent = null;
-  let compatible = false, installed;
+  let compatible = false, installed, gestureAt = -Infinity;
+  // Facebook's production pages often carry no React keys on their elements,
+  // so a popup's tab id is also learned from what a real click or key does.
+  const GESTURE_MS = 1000, learned = new WeakMap();
+  const identityOf = tab => {
+    const identity = popupIdentity(tab);
+    return identity.id != null || identity.thread != null ? identity : learned.get(tab) || {};
+  };
+  const known = identity => identity.id != null || identity.thread != null;
+  const choose = tab => { chosen = tab; if (tab) { gestureAt = performance.now(); learned.delete(tab); } };
   const enabled = () => config().focusGuard && !fullPageChat() && hook() && compatible;
   const matches = (identity, id, thread) => identity.id != null && id != null
     ? identity.id === id : identity.thread != null && identity.thread === thread;
@@ -260,20 +269,24 @@ export function installPopupGuard(config, count, { modules = () => window.requir
   const allow = tab => {
     if (!tab || tab === chosen) return true;
     if (!pending()) return false;
-    const identity = popupIdentity(tab);
-    if (identity.id != null || identity.thread != null) {
+    const identity = identityOf(tab);
+    if (known(identity)) {
       if (!matches(identity, deliberate.id, deliberate.thread)) return false;
       chosen = tab;
       deliberate = null;
-    }
-    // Defer consumption for an unidentified DOM popup until its reducer
-    // callback confirms the target. Let the browser deliver the focus event.
+    } else if (!deliberate.tab) {
+      // Unidentified: the first popup to take focus is the one just opened,
+      // unless Facebook's next focus update names another tab.
+      const opened = deliberate;
+      opened.tab = tab;
+      setTimeout(() => { if (deliberate === opened) { chosen = tab; deliberate = null; } }, GESTURE_MS);
+    } else if (deliberate.tab !== tab) return false;
     releaseTyping?.();
     return true;
   };
   document.addEventListener("pointerdown", event => {
     if (!event.isTrusted) return;
-    chosen = chatTabOf(event.target);
+    choose(chatTabOf(event.target));
     deliberate = null;
   }, true);
   document.addEventListener("keydown", event => {
@@ -297,7 +310,7 @@ export function installPopupGuard(config, count, { modules = () => window.requir
     // Default Tab/Shift+Tab focus arrives only after keydown dispatch.
     if (sequential && !sequential.defaultPrevented && sequential.eventPhase === Event.NONE && event.isTrusted) {
       sequential = null;
-      chosen = tab;
+      choose(tab);
     }
     if (allow(tab)) {
       focusEvent = tab;
@@ -336,20 +349,20 @@ export function installPopupGuard(config, count, { modules = () => window.requir
             deliberate = { id: to, thread, until: performance.now() + 30000 };
             return next;
           }
-          const focusOnly = actions.every(action => action.type === "UpdateState");
+          // Facebook sends the focus update together with a SetBroadcast.
+          const focusOnly = actions.some(action => action.type === "UpdateState") &&
+            actions.every(action => action.type === "UpdateState" || action.type === "SetBroadcast");
           if (focusEvent && focusOnly && pending() && matches(deliberate, to, thread)) {
-            const identity = popupIdentity(focusEvent);
-            if (identity.id == null && identity.thread == null) {
+            if (!known(identityOf(focusEvent))) {
               chosen = focusEvent;
+              learned.set(chosen, { id: to, thread });
               deliberate = null;
             }
           }
+          if (chosen?.isConnected && focusOnly && performance.now() - gestureAt < GESTURE_MS && !known(identityOf(chosen)))
+            learned.set(chosen, { id: to, thread });
           if (to === state.focusedTabId) return next;
-          if (chosen?.isConnected) {
-            const identity = popupIdentity(chosen);
-            if (matches(identity, to, thread) || (identity.id == null && identity.thread == null &&
-                focusEvent === chosen && focusOnly)) return next;
-          }
+          if (chosen?.isConnected && matches(identityOf(chosen), to, thread)) return next;
           count("focusBlocked");
           const keep = next.tabs.has(state.focusedTabId) ? state.focusedTabId : undefined;
           return { ...next, focusedTabId: keep };

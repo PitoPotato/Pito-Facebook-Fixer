@@ -35,8 +35,8 @@ window.nativeFocus = HTMLElement.prototype.focus;
 window.nativeBlur = HTMLElement.prototype.blur;
 window.require = name => name === "__debug" ? { modulesMap: { "MWChatStateV2.react": registry } } : null;
 window.chatState = { focusedTabId: undefined, nextTabId: 1, tabs: new Map() };
-window.dispatch = action => { chatState = registry.exports.reducer(chatState, [action]); };
-window.setFocus = id => dispatch({ type: "UpdateState", state: state => ({ ...state, focusedTabId: id }) });
+window.dispatch = (...actions) => { chatState = registry.exports.reducer(chatState, actions); };
+window.setFocus = id => dispatch({ type: "UpdateState", state: state => ({ ...state, focusedTabId: id }) }, ...(window.noKeys ? [{ type: "SetBroadcast", shouldBroadcast: true }] : []));
 dispatch({ type: "SetBroadcast" });
 </script>
 <script>${bundle}</script></head><body>
@@ -48,7 +48,7 @@ dispatch({ type: "SetBroadcast" });
 dispatch({ type: "SetBroadcast" });
 // Like Messenger: focus inside a tab marks it focused (FocusWithinHandler).
 document.addEventListener("focusin", event => {
-  const tab = event.target.closest?.(".tab"); if (tab) { window.seen = (window.seen || 0) + 1; setFocus(Number(tab.dataset.id)); }
+  const tab = event.target.closest?.(".tab"); if (tab) { window.seen = (window.seen || 0) + 1; const mark = () => setFocus(Number(tab.dataset.id)); if (window.noKeys) setTimeout(mark, 60); else mark(); }
 });
 // Facebook routes in the page; the chat list opens a popup instead.
 document.getElementById("rowlink").addEventListener("click", event => event.preventDefault());
@@ -57,7 +57,7 @@ window.openPopup = (how, shouldFocus = false) => {
   const id = ++serial, tab = document.createElement("div");
   Object.assign(tab, { className: "tab", tabIndex: -1, id: "tab" + id }); tab.setAttribute("role", "none"); tab.dataset.id = id;
   const tabType = { type: "ChatTab", threadKeyDescriptor: { threadKey: String(id + 41) } };
-  tab.__reactFiber$fixture = { memoizedProps: { tabId: id, tabType } };
+  if (!window.noKeys) tab.__reactFiber$fixture = { memoizedProps: { tabId: id, tabType } };
   const inner = document.createElement("div"), header = document.createElement("button"), log = document.createElement("div"), box = document.createElement("div");
   header.textContent = "Chat " + id; header.id = "header" + id; log.setAttribute("role", "log"); log.id = "log" + id;
   box.id = "box" + id; box.contentEditable = "true"; box.setAttribute("role", "textbox"); box.setAttribute("data-lexical-editor", "true"); box.setAttribute("aria-label", "Tin nhắn");
@@ -247,6 +247,27 @@ try {
 
   // Turned off: Facebook's own behaviour.
   const off = await freshPage();
+  // Facebook's production pages: no React keys on elements, and the focused
+  // tab is updated a moment after the focus event.
+  const bare = await freshPage();
+  await bare.evaluate(() => { window.noKeys = true; });
+  await bare.evaluate(() => { openPopup("state"); openPopup("composer"); }); await bare.waitForTimeout(120);
+  assert.equal(await focused(bare), null, "a popup without React keys opened itself as read");
+  await bare.click("#box1"); await bare.keyboard.type("chào"); await bare.waitForTimeout(120);
+  assert.equal(await active(bare), "box1"); assert.equal(await focused(bare), 1, "clicking a popup without React keys left it unread");
+  await bare.evaluate(() => openPopup("composer")); await bare.evaluate(() => setFocus(3)); await bare.waitForTimeout(120);
+  assert.equal(await focused(bare), 1, "another popup took over from the clicked one"); assert.equal(await active(bare), "box1");
+  await bare.waitForTimeout(1000);
+  await bare.click("#box2"); await bare.waitForTimeout(120);
+  assert.equal(await focused(bare), 2, "clicking a second popup did not focus it");
+  await bare.click("#like"); await bare.evaluate(() => setFocus(undefined)); await bare.click("#rowlink");
+  const bareOpen = await bare.evaluate(() => openPopup("state", true));
+  await bare.evaluate(id => document.getElementById("box" + id).focus(), bareOpen); await bare.waitForTimeout(120);
+  assert.equal(await active(bare), "box" + bareOpen); assert.equal(await focused(bare), bareOpen);
+  const bareLate = await bare.evaluate(() => openPopup("composer")); await bare.waitForTimeout(120);
+  assert.equal(await active(bare), "box" + bareOpen, "a later popup took the caret from the chat just opened");
+  assert.equal(await focused(bare), bareOpen); assert.ok(bareLate > bareOpen);
+  console.log("PASS clicks, opened chats and other popups are told apart without React keys");
   await off.evaluate(() => { pffGuard.config.focusGuard = false; });
   const offId = await off.evaluate(() => openPopup("composer"));
   assert.equal(await active(off), "box" + offId); assert.equal(await focused(off), offId);
