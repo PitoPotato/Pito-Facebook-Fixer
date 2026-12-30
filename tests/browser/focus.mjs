@@ -43,12 +43,14 @@ window.openPopup = (how) => {
 };
 </script></body></html>`;
 const executable = process.env.PFF_TEST_BROWSER;
-const browser = await chromium.launch({ headless: true, ...(executable && existsSync(executable) ? { executablePath: executable } : {}) });
+const browser = await chromium.launch({ headless: true, args: ["--host-resolver-rules=MAP * ~NOTFOUND"],
+  ...(executable && existsSync(executable) ? { executablePath: executable } : {}) });
 const errors = [];
 async function freshPage() {
   const page = await browser.newPage();
   page.on("pageerror", error => errors.push(error.message));
-  await page.route("https://www.facebook.com/**", route => route.fulfill({ contentType: "text/html", body: fixture }));
+  await page.route(/^https?:\/\//, route => route.request().url() === "https://www.facebook.com/"
+    ? route.fulfill({ contentType: "text/html", body: fixture }) : route.abort());
   await page.goto("https://www.facebook.com/");
   return page;
 }
@@ -89,7 +91,11 @@ try {
   assert.equal(await active(fresh), "a", "a focused, still empty box lost the caret");
   // A pause in typing longer than the old 30 s limit keeps protection.
   await fresh.keyboard.type("đang nghĩ");
-  await fresh.evaluate(() => { const now = Date.now; Date.now = () => now() + 5 * 60000; });
+  await fresh.evaluate(() => {
+    const now = Date.now, monotonic = performance.now.bind(performance);
+    Date.now = () => now() + 5 * 60000;
+    performance.now = () => monotonic() + 5 * 60000;
+  });
   await fresh.evaluate(() => openPopup("composer")); assert.equal(await active(fresh), "a", "protection ended during a 5 minute pause");
   console.log("PASS protected before the first keystroke and through a 5 minute pause");
 
@@ -105,6 +111,56 @@ try {
   await feed.click("#like"); await feed.evaluate(() => openPopup("composer"));
   assert.notEqual(await active(feed), "search");
   console.log("PASS comment and search boxes keep their caret; clicking elsewhere releases");
+
+  const editing = await freshPage();
+  await editing.click("#a"); await editing.keyboard.type("abcde");
+  await editing.keyboard.press("Home");
+  await editing.keyboard.press("ArrowRight"); await editing.keyboard.press("ArrowRight");
+  const thief = await editing.evaluate(() => {
+    const draft = document.getElementById("a");
+    draft.replaceChildren(document.createTextNode(draft.textContent));
+    return openPopup("none");
+  });
+  await editing.evaluate(id => getSelection().collapse(document.getElementById(id), 0), thief);
+  await editing.keyboard.type("X");
+  assert.equal(await text(editing, "a"), "abXcde", "a replaced node reset the saved caret to the start");
+
+  const ime = await editing.context().newCDPSession(editing);
+  await editing.click("#search");
+  await ime.send("Input.imeSetComposition", { text: "かな", selectionStart: 2, selectionEnd: 2 });
+  await editing.evaluate(() => openPopup("composer"));
+  await editing.evaluate(() => document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    window.composingEscape = event.isTrusted && event.isComposing;
+    openPopup("composer");
+    window.focusDuringEscape = document.activeElement.id;
+  }));
+  await editing.keyboard.press("Escape");
+  assert.equal(await editing.evaluate(() => window.composingEscape), true);
+  assert.equal(await editing.evaluate(() => window.focusDuringEscape), "search");
+  await editing.evaluate(() => openPopup("composer"));
+  assert.equal(await active(editing), "search", "IME Escape released the draft");
+  await ime.detach();
+
+  const dialog = await freshPage();
+  await dialog.evaluate(() => {
+    document.querySelector("#search").onkeydown = event => {
+      if (event.key !== "F2") return;
+      setTimeout(() => {
+        const modal = document.createElement("section");
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        modal.innerHTML = '<input id="dialog-input">';
+        document.body.append(modal); modal.firstElementChild.focus();
+      }, 1200);
+    };
+  });
+  await dialog.click("#search");
+  await dialog.keyboard.press("F2");
+  await dialog.waitForSelector("#dialog-input");
+  await dialog.keyboard.type("x");
+  assert.equal(await dialog.locator("#dialog-input").inputValue(), "x");
+  console.log("PASS replaced text, IME Escape and a delayed keyboard dialog");
 
   // Turned off: Facebook's own behaviour.
   const off = await freshPage();
