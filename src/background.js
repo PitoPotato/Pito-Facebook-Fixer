@@ -80,10 +80,35 @@ async function patient(operation) {
 // A long cleanup must not go on applying rules the person has since changed.
 // Settings are written through the same queue, so checking here is exact.
 const SUPERSEDED = "superseded";
-const maintain = (config, force = false) => archive.maintain(config, Date.now(), force, work => patient(async () => {
-  if (retentionPolicy(await settings()) !== retentionPolicy(config)) throw Error(SUPERSEDED);
-  return work();
-})).catch(error => { if (error.message !== SUPERSEDED) throw error; return archive.stats(); });
+let cleanup = null;
+function maintain(config, force = false) {
+  const policy = retentionPolicy(config);
+  // Several pages asking at once share one pass over the archive.
+  if (cleanup && cleanup.policy === policy && !force) return cleanup.done;
+  const done = archive.maintain(config, Date.now(), force, work => patient(async () => {
+    if (retentionPolicy(await settings()) !== policy) throw Error(SUPERSEDED);
+    return work();
+  })).catch(error => { if (error.message !== SUPERSEDED) throw error; return archive.stats(); })
+    .finally(() => { if (cleanup === current) cleanup = null; });
+  const current = cleanup = { policy, done };
+  return done;
+}
+// Files are downloaded outside the write queue, one message batch at a time, so
+// a slow download does not hold up text, recalls or the settings page.
+let mediaChain = Promise.resolve();
+const mediaPending = new Map();
+const messageKey = (account, id) => `${account}|${id}`;
+// A recall must find the message it recalls, so it waits for that message's files.
+const awaitMedia = items => Promise.all(items.filter(item => item?.removed)
+  .flatMap(item => [item.id, item.tombstoneId].map(id => mediaPending.get(messageKey(item.account, id)))));
+function queueMedia(items, work) {
+  const result = mediaChain.then(work), settled = result.catch(() => {});
+  mediaChain = settled;
+  const keys = items.map(item => messageKey(item.account, item.id));
+  for (const key of keys) mediaPending.set(key, settled);
+  settled.then(() => { for (const key of keys) if (mediaPending.get(key) === settled) mediaPending.delete(key); });
+  return result;
+}
 const uploadOwner = sender => sender.tab?.id ?? "extension";
 function pruneUploads(now = Date.now()) { for (const [id, upload] of uploads) if (now - upload.at > UPLOAD_TTL) uploads.delete(id); }
 const uploadedBytes = () => [...uploads.values()].reduce((sum, upload) => sum + upload.bytes.byteLength, 0);
@@ -174,46 +199,63 @@ async function dispatch(message, sender) {
         kind:item.kind==='emoji'?'emoji':undefined,media:!item.removed&&Array.isArray(item.media)?item.media.slice(0,MAX_ASSETS):undefined,
         tombstoneId: validId(item.tombstoneId) ? item.tombstoneId : undefined, ...(item.removed ? {} : messageMeta(item)),
       })) : [];
-      let mediaSaved=0,mediaFailed=0,totalBytes=0;const consumed=[];
-      for(const item of items){
-        if(!item?.media?.length)continue;
-        const policy=await archive.capturePolicy(item,config),lowSpace=!!archive.quota||!!(await storageEstimate())?.low;
-        item.assets=[];
-        for(const descriptor of item.media){
-          // An upload that will not be used is released now rather than at its timeout.
-          const release=()=>{if(descriptor.upload&&uploads.get(descriptor.upload)?.owner===uploadOwner(sender))uploads.delete(descriptor.upload);};
-          if(descriptor.skip||!policy.allowed||lowSpace||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)||(policy.appendOnly&&policy.assets.some(entry=>entry.kind===descriptor.kind&&entry.position===(descriptor.position??0)))){release();continue;}
-          try{
-            if(!validMediaDescriptor(descriptor,sender.origin||new URL(sender.url).origin)||descriptor.error)throw Error('errInvalidMedia');
-            const limit=assetLimit(descriptor.kind,config,descriptor.subtype);
-            let asset,urlKey=null;
-            if(descriptor.upload){
-              const upload=uploads.get(descriptor.upload);
-              if(!upload||upload.owner!==uploadOwner(sender)||upload.received!==upload.bytes.byteLength||upload.bytes.byteLength>limit)throw Error('errInvalidMedia');
-              const mime=detectedMime(upload.bytes,null,descriptor.kind);
-              if(!mime)throw Error('errMediaType');
-              asset={kind:descriptor.kind,mime,data:upload.bytes};consumed.push(descriptor.upload);
-            }
-            else{
-              if(descriptor.url.startsWith('blob:'))throw Error('errInvalidMedia');
-              // The same CDN file is never fetched twice for one message.
-              urlKey=await mediaUrlKey(descriptor.url);
-              if(urlKey&&policy.assets.some(entry=>entry.kind===descriptor.kind&&entry.position===(descriptor.position??0)&&entry.urlKey===urlKey))continue;
-              asset=await readMedia(await fetch(descriptor.url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(descriptor.kind==='video'?30000:10000)}),descriptor.kind,limit);
-            }
-            if(asset.kind!=='video'){totalBytes+=asset.data.byteLength;if(totalBytes>MAX_MESSAGE_MEDIA_BYTES)throw Error('errMediaLarge');}
-            item.assets.push({...asset,position:descriptor.position,subtype:descriptor.subtype,name:descriptor.name,urlKey});mediaSaved++;
-          }catch{release();mediaFailed++;}
-        }
-      }
+      let mediaSaved=0,mediaFailed=0,totalBytes=0;const consumed=[],restored=[],quotas=[];
       // A full disk is handled inside: room is made only from ordinary
       // messages, and what still cannot be written is reported, not retried.
-      const {restored,quota}=await archive.ingestSafely(items, config);
+      const write=(batch,queue=exclusive)=>queue(async()=>{
+        const result=await archive.ingestSafely(batch, await settings());
+        restored.push(...result.restored);if(result.quota)quotas.push(result.quota);
+      });
+      const withFiles=items.filter(item=>item?.media?.length&&!item.removed);
+      // A recall in this same batch is written together with the message it recalls.
+      const own=new Set(withFiles.map(item=>messageKey(item.account,item.id)));
+      const later=items.filter(item=>item?.removed&&[item.id,item.tombstoneId].some(id=>own.has(messageKey(item.account,id))));
+      await awaitMedia(items);
+      if(!withFiles.length)await write(items);
+      else{
+        const epoch=await archive.clearedEpoch(),files=queueMedia(withFiles,async()=>{
+          for(const item of withFiles){
+            const policy=await archive.capturePolicy(item,config),lowSpace=!!archive.quota||!!(await storageEstimate())?.low;
+            item.assets=[];
+            for(const descriptor of item.media){
+              // An upload that will not be used is released now rather than at its timeout.
+              const release=()=>{if(descriptor.upload&&uploads.get(descriptor.upload)?.owner===uploadOwner(sender))uploads.delete(descriptor.upload);};
+              if(descriptor.skip||!policy.allowed||lowSpace||policy.skipKinds.includes(descriptor.kind)||!wantedMedia(descriptor,config)||(policy.appendOnly&&policy.assets.some(entry=>entry.kind===descriptor.kind&&entry.position===(descriptor.position??0)))){release();continue;}
+              try{
+                if(!validMediaDescriptor(descriptor,sender.origin||new URL(sender.url).origin)||descriptor.error)throw Error('errInvalidMedia');
+                const limit=assetLimit(descriptor.kind,config,descriptor.subtype);
+                let asset,urlKey=null;
+                if(descriptor.upload){
+                  const upload=uploads.get(descriptor.upload);
+                  if(!upload||upload.owner!==uploadOwner(sender)||upload.received!==upload.bytes.byteLength||upload.bytes.byteLength>limit)throw Error('errInvalidMedia');
+                  const mime=detectedMime(upload.bytes,null,descriptor.kind);
+                  if(!mime)throw Error('errMediaType');
+                  asset={kind:descriptor.kind,mime,data:upload.bytes};consumed.push(descriptor.upload);
+                }
+                else{
+                  if(descriptor.url.startsWith('blob:'))throw Error('errInvalidMedia');
+                  // The same CDN file is never fetched twice for one message.
+                  urlKey=await mediaUrlKey(descriptor.url);
+                  if(urlKey&&policy.assets.some(entry=>entry.kind===descriptor.kind&&entry.position===(descriptor.position??0)&&entry.urlKey===urlKey))continue;
+                  asset=await readMedia(await fetch(descriptor.url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(descriptor.kind==='video'?30000:10000)}),descriptor.kind,limit);
+                }
+                if(asset.kind!=='video'){totalBytes+=asset.data.byteLength;if(totalBytes>MAX_MESSAGE_MEDIA_BYTES)throw Error('errMediaLarge');}
+                item.assets.push({...asset,position:descriptor.position,subtype:descriptor.subtype,name:descriptor.name,urlKey});mediaSaved++;
+              }catch{release();mediaFailed++;}
+            }
+          }
+          // Everything may have been deleted while the files were downloading.
+          if(await archive.clearedEpoch()===epoch)await write([...withFiles,...later],patient);
+          for (const id of consumed) uploads.delete(id);
+        });
+        // Text and recalls do not wait for the files.
+        try{await write(items.filter(item=>!later.includes(item)).map(item=>withFiles.includes(item)?{...item,assets:[]}:item));}finally{await files;}
+      }
       await notifyStats();
-      for (const id of consumed) uploads.delete(id);
+      const quota=quotas.length?{skippedMessages:quotas.at(-1).skippedMessages,skippedFiles:quotas.reduce((sum,entry)=>sum+entry.skippedFiles,0)}:null;
       if(quota)storageEstimate(true).catch(()=>{});
       const matched=new Set(restored.map(item=>item.token));
-      return { restored,mediaSaved:quota?.skippedFiles?Math.max(0,mediaSaved-quota.skippedFiles):mediaSaved,mediaFailed:mediaFailed+(quota?.skippedFiles||0),quota:quota?{skippedMessages:quota.skippedMessages,skippedFiles:quota.skippedFiles}:null,
+      return { restored,mediaSaved:Math.max(0,mediaSaved-(quota?.skippedFiles||0)),mediaFailed:mediaFailed+(quota?.skippedFiles||0),quota,
         unmatched:items.filter(item=>item?.removed&&!matched.has(item.token)).map(({account,thread,id,token})=>({account,thread,id,token})) };
     }
     case "status": {
@@ -221,7 +263,7 @@ async function dispatch(message, sender) {
       // Reading through the queue keeps a startup migration ordered before this;
       // the cleanup itself yields between slices so captures are not held up.
       const current=await patient(configuration);
-      return { ...current, stats: await withDisk(await maintain(current.settings)), sourceBuild: SOURCE_BUILD };
+      return { ...current, stats: await withDisk(await Promise.race([maintain(current.settings), new Promise(resolve => setTimeout(resolve, 400)).then(() => archive.stats())])), sourceBuild: SOURCE_BUILD };
     }
     case 'capturePolicy': {
       const policy=await archive.capturePolicy(message,await settings());
@@ -314,7 +356,7 @@ async function dispatch(message, sender) {
 // Reading a saved file must not wait behind captures (each can fetch media for
 // seconds) or fail because the queue is full: a photo being shown is read in
 // many pieces, and IndexedDB keeps each piece consistent on its own.
-const OWN_QUEUEING = new Set(["labels", "labelAssign", "labelEdit", "labelCategories", "labelFolders", "labelImport", "labelNames", "openLabels", "config", "assetUpload", "assetUploadDiscard", "capturePolicy", "status", "save", "asset"]);
+const OWN_QUEUEING = new Set(["labels", "labelAssign", "labelEdit", "labelCategories", "labelFolders", "labelImport", "labelNames", "openLabels", "config", "assetUpload", "assetUploadDiscard", "capturePolicy", "status", "save", "asset", "observe"]);
 const RPC_TYPES = ["labels", "labelAssign", "labelEdit", "labelCategories", "labelFolders", "labelImport", "labelNames", "openLabels", "config", "observe", "status", "save", "list", "clear", "asset", "capturePolicy", "purgeMedia", "assetUpload", "assetUploadDiscard", "vaultStatus", "vaultEnable", "vaultUnlock", "vaultLock", "vaultDisable", "vaultMigrate", "archiveImported"];
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   // Notifications sent to other extension views are not RPC requests. Ignoring

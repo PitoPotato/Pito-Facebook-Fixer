@@ -3,7 +3,7 @@ import {MAX_ASSETS,MAX_VIDEO_BYTES,MAX_MESSAGE_MEDIA_BYTES,ASSET_CHUNK_BYTES,MED
 import {createVaultRecord,unwrapVaultRecord,importPublicKey,importPrivateKey,sealBytes,openBytes,sealedDigest,sealJson,openJson,sealAsset,openAssetChunk,openAsset,validPassword} from './vault.js';
 
 export const MAX_EDIT_HISTORY = 5;
-const SEARCH_SCAN_PLAIN = 4000, SEARCH_SCAN_SEALED = 400, MAINTENANCE_SLICE = 256, MAINTENANCE_INTERVAL = 30 * 60000;
+const SEARCH_SCAN_PLAIN = 4000, SEARCH_SCAN_SEALED = 400, FILTER_SCAN = 10000, MAINTENANCE_SLICE = 256, MAINTENANCE_INTERVAL = 30 * 60000;
 // Chrome reports a full disk or origin quota as QuotaExceededError; some
 // builds wrap it in an UnknownError whose message names the quota.
 export const isQuotaError = error => error?.name === 'QuotaExceededError' || /quota/i.test(error?.message || '');
@@ -741,7 +741,7 @@ export class Archive {
     const vault = await this.vaultHandle(), max = Math.min(50, limit), needle = String(query).trim().toLocaleLowerCase();
     const byRemoval = state === 'removed' || state === 'vanished', indexName = byRemoval ? 'removedAt' : 'capturedOrder';
     const orderKey = row => [byRemoval ? row.removedAt : row.capturedAt, row.account, row.thread, row.id];
-    const budget = needle ? (vault ? SEARCH_SCAN_SEALED : SEARCH_SCAN_PLAIN) : Number.MAX_SAFE_INTEGER;
+    const budget = needle ? (vault ? SEARCH_SCAN_SEALED : SEARCH_SCAN_PLAIN) : FILTER_SCAN;
     const rows = []; let cursor = before, scanned = 0, finishedScan = false;
     while (rows.length < max && scanned < budget && !finishedScan) {
       const batch = await this.orderedBatch(indexName, [byRemoval ? 1 : 0], cursor, 64);

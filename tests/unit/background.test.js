@@ -159,6 +159,33 @@ test('a recalled photo is read while a capture holds the write queue fetching me
     globalThis.fetch=realFetch;
   }
 });
+test('a slow download does not hold up text, and a recall waits for its own message',async()=>{
+  const realFetch=globalThis.fetch;let release;const gate=new Promise(resolve=>{release=resolve;});
+  globalThis.fetch=async()=>{await gate;return new Response(png.subarray(0,5000));};
+  const base={account:'10001',thread:'20002'},photo={...base,id:'mid.slow-photo',token:'pff-14',text:'',media:[{kind:'image',url:'https://a.fbcdn.net/v/slow-photo.png',position:0}]};
+  const quick=work=>Promise.race([work,new Promise(resolve=>setTimeout(()=>resolve('waiting'),1000))]);
+  try{
+    const saving=rpc({type:'observe',items:[photo]});
+    assert.equal((await quick(rpc({type:'observe',items:[{...base,id:'mid.quick',token:'pff-15',text:'nhanh'}]}))).ok,true);
+    assert.ok((await quick(rpc({type:'list',state:'all'},owner))).rows.some(row=>row.id==='mid.quick'));
+    const recall=rpc({type:'observe',items:[{...base,id:'mid.slow-photo',token:'pff-16',removed:true}]});
+    release();
+    assert.equal((await saving).mediaSaved,1);
+    assert.equal((await recall).restored[0].assets.length,1);
+    const both=await rpc({type:'observe',items:[{...photo,id:'mid.same-batch'},{...base,id:'mid.same-batch',token:'pff-17',removed:true}]});
+    assert.equal(both.restored[0].assets.length,1);assert.deepEqual(both.unmatched,[]);
+  }finally{release();globalThis.fetch=realFetch;}
+});
+test('files still downloading when everything is deleted are not written back',async()=>{
+  const realFetch=globalThis.fetch;let release;const gate=new Promise(resolve=>{release=resolve;});
+  globalThis.fetch=async()=>{await gate;return new Response(png.subarray(0,5000));};
+  try{
+    const saving=rpc({type:'observe',items:[{account:'10001',thread:'20002',id:'mid.cleared',token:'pff-18',text:'x',media:[{kind:'image',url:'https://a.fbcdn.net/v/cleared.png',position:0}]}]});
+    await new Promise(resolve=>setTimeout(resolve,50));
+    await rpc({type:'clear'},owner);release();await saving;
+    assert.equal((await rpc({type:'list',state:'all'},owner)).rows.length,0);
+  }finally{release();globalThis.fetch=realFetch;}
+});
 test('a CDN file already saved is not fetched again, even when its signed URL changes',async()=>{
   const realFetch=globalThis.fetch;let fetches=0;
   globalThis.fetch=async()=>{fetches++;return new Response(png.subarray(0,5000));};
