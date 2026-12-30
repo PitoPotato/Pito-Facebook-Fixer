@@ -11,7 +11,7 @@ const voice=Buffer.alloc(44+48000*2*2);voice.write('RIFF');voice.writeUInt32LE(v
 let removed=false;
 const fixture=()=>`<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui}#log{width:480px}[data-message-id]{margin:10px;padding:8px;border:1px solid #aaa}</style><div id="log" role="log" data-thread-id="20002">${[
   ['mid.album','<span data-message-text>Album QA</span>'+images.map(b=>`<img alt="Open photo" width="80" src="data:image/png;base64,${b.toString('base64')}">`).join('')],
-  ['mid.voice','<button aria-label="Play" id="play">Play</button><div role="slider" aria-label="Audio scrubber"></div><div role="timer">0:04</div>'],
+  ['mid.voice','<button aria-label="Play" id="play">Play</button><div role="slider" aria-label="Audio scrubber"></div><div role="timer">0:02</div>'],
   ['mid.text','<span data-message-text>Văn bản QA</span>'],
 ].map(([id,body])=>`<div data-message-id="${id}" aria-label="At 01:00, You">${removed?'<span dir="auto">You deleted a message</span>':body}</div>`).join('')}</div><script>window.require=()=>({getID:()=> '10001'});window.qaClicks=0;document.getElementById('play')?.addEventListener('click',()=>{qaClicks++;const b=Uint8Array.from(atob('${voice.toString('base64')}'),c=>c.charCodeAt(0));window.qaAudio=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));qaAudio.play();});</script>`;
 const context=await chromium.launchPersistentContext(profile,{executablePath:process.env.PFF_TEST_BROWSER||path.resolve('test-results/browser/chrome-win/chrome.exe'),headless:true,ignoreDefaultArgs:['--disable-extensions'],args:[`--disable-extensions-except=${path.resolve('dist')}`,`--load-extension=${path.resolve('dist')}`,'--mute-audio'],viewport:{width:1100,height:1000}});

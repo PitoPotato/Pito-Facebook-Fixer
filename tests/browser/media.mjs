@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {installFixtureRecallSource} from './capture-fixture.mjs';
 import {chromium} from 'playwright';
 import {mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import path from 'node:path';
@@ -44,6 +45,7 @@ try{
   const rpc=m=>ui.evaluate(async m=>{const r=await chrome.runtime.sendMessage(m);if(!r.ok)throw Error(r.error);return r;},m);
   await rpc({type:'save',settings:{...(await rpc({type:'status'})).settings,autoVoice:false}});
   const page=await context.newPage();await page.goto('https://www.facebook.com/messages/t/20002/');
+  await page.evaluate(installFixtureRecallSource);
   try{await until(async()=>(await rpc({type:'status'})).stats.count===7,'Emoji/images were not captured or unsupported rows were captured');}
   catch(error){
     const tabs=await ui.evaluate(()=>chrome.tabs.query({url:'https://www.facebook.com/*'}));
@@ -66,6 +68,7 @@ try{
     for(const [i,old] of [...log.children].entries()){
       const next=old.nextSibling,article=document.createElement('div');article.setAttribute('role','article');
       article.innerHTML=`<div data-message-id="${BigInt(base)+BigInt(i)}" aria-label="At 01:00, You"><span dir="auto">You deleted a message</span></div>`;
+      fixtureRecall(old.firstElementChild.dataset.messageId, article.firstElementChild.dataset.messageId);
       old.remove();log.insertBefore(article,next);
     }
   },String(newBase));

@@ -72,37 +72,41 @@ export function tombstone(text) {
   const normalized = text.replace(/\s+/g, " ").trim();
   return TOMBSTONES.some(pattern => pattern.test(normalized));
 }
-export function nativeMessageId(row) {
-  return canonicalMessageId(row.getAttribute("data-message-id") || row.getAttribute("data-mid") || row.id);
-}
+const rawMessageId = row => row.getAttribute('data-message-id') || row.getAttribute('data-mid') || (row.id.startsWith('mid.') ? row.id : null);
+export const nativeMessageId = row => canonicalMessageId(rawMessageId(row));
 export function restoredBubble(row) {
   return row.matches('[data-pff-restored]') ? row : row.querySelector('[data-pff-restored]');
 }
-export function tombstoneBubble(row) {
-  const excluded = 'button,[role="button"],a,[contenteditable="true"],blockquote,[role="heading"],h1,h2,h3,h4,h5,h6';
-  const leaves = [...row.querySelectorAll('[dir="auto"],[data-message-text]')].filter(node =>
-    !node.querySelector('[dir="auto"],[data-message-text]') && !node.closest(excluded) && tombstone(node.textContent || ""));
-  // Change the existing text holder only; never replace the whole message row
-  // (which can also contain controls, sender names and delivery status).
-  if (leaves.length === 1) return leaves[0];
-  if (!row.children.length && tombstone(row.textContent || "")) return row;
-  return null;
+const exclusions = 'button,[role="button"],[role="toolbar"],[contenteditable="true"],blockquote,[role="heading"],h1,h2,h3,h4,h5,h6,[data-pff-host],[data-pff-media]';
+const normalized = text => text.replace(/\s+/g, " ").trim();
+const labelMatches = (label, text) => !!text && label.endsWith(`: ${text}`);
+const leavesOf = (row, selector) => [...row.querySelectorAll(selector)].filter(node =>
+  !node.querySelector(selector) && !node.closest(exclusions));
+export function tombstoneBubble(row, notice) {
+  const leaves = leavesOf(row, '[dir="auto"],[data-message-text]').filter(node => !node.closest('a'));
+  if (!row.children.length) leaves.push(row);
+  const matching = leaves.filter(node => {
+    const text = normalized(node.textContent || "");
+    return notice ? text === notice : tombstone(text);
+  });
+  return matching.length === 1 ? matching[0] : null;
 }
-function messageLeaves(row) {
-  return [...row.querySelectorAll('[dir="auto"]')].filter(node =>
-    !node.querySelector('[dir="auto"]') &&
-    !node.closest('[role="button"],button,a,[contenteditable="true"],blockquote,[role="heading"],h1,h2,h3,h4,h5,h6,[data-pff-host],[data-pff-restored]'));
+function structuredBubble(row, label) {
+  const leaves = leavesOf(row, '[dir="auto"],[data-message-text]').filter(node => !node.closest('a'));
+  if (!row.children.length) leaves.push(row);
+  const matching = leaves.filter(node => labelMatches(label, normalized(node.textContent || "")));
+  return matching.length === 1 ? matching[0] : leaves.length === 1 ? leaves[0] : null;
 }
-export function describeRow(row, skipped = () => {}, options = {}) {
+export function describeRow(row, skipped = () => {}, options = {}, evidence) {
   if (!row.isConnected || row.closest('[data-pff-host]')) return null;
   const fail = reason => { skipped(reason); return null; };
   const account = accountId(); if (!account) return fail("missingAccount");
-  const { message, thread: reactThread } = modelFromReact(row);
-  const nativeId = row.getAttribute("data-message-id") || row.getAttribute("data-mid") ||
-    (row.id.startsWith("mid.") ? row.id : null) || message?.id;
+  const model = modelFromReact(row);
+  const nativeId = rawMessageId(row) || model.message?.id;
   if (!nativeId || nativeId.length > 200) return fail("missingMessageId");
   if (/@msgrCUTOVER\./.test(nativeId)) return null; // Encryption notice, not a user message.
   const id = canonicalMessageId(nativeId);
+  const message = canonicalMessageId(model.message?.id) === id ? model.message : null;
   const restored = restoredBubble(row);
   // Our replacement text must never be mistaken for a new Facebook message.
   // A recycled row is ignored until the isolated renderer removes its patch.
@@ -110,7 +114,7 @@ export function describeRow(row, skipped = () => {}, options = {}) {
   // A message identity is required. Text/position are never used as keys.
   const container = row.closest('[data-thread-id],[data-thread-key],[role="log"],[role="dialog"],[role="grid"]');
   const thread = id.startsWith("msgr.") ? "by-message-id" : row.getAttribute("data-thread-id") || container?.getAttribute("data-thread-id") ||
-    container?.getAttribute("data-thread-key") || reactThread ||
+    container?.getAttribute("data-thread-key") || (message || !model.message ? model.thread : null) ||
     nativeId.match(/^(\d+)@msgr\./)?.[1] ||
     fromURL(container?.querySelector('a[href*="/t/"],a[href*="thread_id="]')?.getAttribute("href")) || fromURL(location.href) ||
     (/^mid\./.test(id) ? "by-message-id" : null);
@@ -119,45 +123,40 @@ export function describeRow(row, skipped = () => {}, options = {}) {
   if (!thread || thread.length > 200) return fail("missingThread");
   const explicitNode=row.querySelector('[data-message-text]');
   const explicitText = explicitNode?textWithEmoji(explicitNode):undefined;
-  const leaves = messageLeaves(row);
-  const normalized = value => value.replace(/\s+/g, " ").trim();
+  const allLeaves = leavesOf(row, '[dir="auto"],a[href]');
+  const leaves = allLeaves.filter(node => !node.closest('a,[data-pff-restored]'));
   const accessibleLabel = normalized(row.getAttribute("aria-label") || "");
-  // Real Messenger rows also contain delivery status (e.g. "Sent") and reply
-  // previews. Facebook's row label names the actual payload after the sender.
-  // Select the matching leaf, keeping the original whitespace for storage.
-  const labelledLeaves = leaves.filter(node => {
-    const content = normalized(textWithEmoji(node));
-    return content && accessibleLabel.endsWith(`: ${content}`);
-  });
-  const labelledTexts = [...new Set(labelledLeaves.map(textWithEmoji))];
-  const labelledText = labelledTexts.length === 1 ? labelledTexts[0] : undefined;
-  let text = restored ? undefined : message?.text || explicitText || labelledText;
+  const labelledLeaves = allLeaves.filter(node => !node.closest('[data-pff-restored]') &&
+    labelMatches(accessibleLabel, normalized(textWithEmoji(node))));
+  const labelledText = labelledLeaves.length === 1 ? textWithEmoji(labelledLeaves[0]) : undefined;
+  let text = restored ? undefined : evidence?.text || message?.text || explicitText || labelledText;
   const leafText = leaves.length === 1 ? textWithEmoji(leaves[0]) : null;
-  // textContent, not innerText: reading innerText forces a layout on every row.
-  const rowText = () => leaves.map(node => node.textContent || "").find(tombstone) || leafText || row.textContent || "";
-  // Only a message model or an explicit payload identifies literal user text.
-  // aria-label describes the displayed bubble, including recall notices; using
-  // labelledText here would save that notice as an edit instead of restoring.
-  const knownContent = message?.text || explicitText;
-  const hasKnownContent = typeof knownContent === "string" && knownContent.length > 0;
-  const removed = !!restored || message?.removed || row.getAttribute("data-is-unsent") === "true" || (!hasKnownContent && tombstone(rowText()));
+  const phrase = tombstoneBubble(row);
+  const structured = evidence?.removed ?? (message?.removed || row.getAttribute("data-is-unsent") === "true");
+  const knownContent = evidence?.removed === false || !!(message?.text || explicitText || labelledText);
+  const removed = !!restored || structured || (!knownContent && !!phrase);
+  // If a data source is available but hasn't identified this row, an
+  // unmarked DOM payload can be a localized notice. Wait for stronger evidence.
+  const ambiguous = evidence === null && !removed && !message?.text && !explicitText;
+  const target = phrase || (structured && structuredBubble(row, accessibleLabel));
+  const notice = removed ? normalized(target?.textContent || "") || undefined : undefined;
   if (!removed && text == null) {
     // Conservative DOM fallback: a single text bubble, no quote/reply ambiguity.
     if (leaves.length === 1) text = leafText;
   }
   const media=removed?[]:collectMedia(row,options);
   if((media.length||(!message?.text&&!explicitText&&!labelledText))&&/^(?:sent|delivered|seen|đã gửi|đã nhận|đã xem|\d{1,2}:\d{2})$/i.test(text||''))text='';
-  if(!removed&&voiceRow(row))text=''; // Never archive a timer or delivery state as the voice body.
+  if(ambiguous || !removed&&voiceRow(row))text=''; // Never archive a timer or delivery state as the voice body.
   const waitingVoice=!removed&&voiceRow(row)&&!media.length;
   if (!removed && (typeof text !== "string" || !text.trim())&&!media.length&&!waitingVoice) return fail("missingText");
-  const payload = typeof text === "string" ? normalized(text) : "";
+  const payload = notice || (typeof text === "string" ? normalized(text) : "");
   const identityStamp = payload && accessibleLabel.endsWith(`: ${payload}`) ? accessibleLabel.slice(0, -payload.length - 2) : accessibleLabel;
   const details = removed ? {} : {
-    senderId: message?.senderId, sentAt: message?.sentAt, label: identityStamp || undefined,
+    senderId: evidence?.senderId || message?.senderId, sentAt: evidence?.sentAt || message?.sentAt, label: identityStamp || undefined,
     senderName: normalized(row.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')?.textContent || '').slice(0, 120) || undefined,
     replyText: message?.replyText || normalized(row.querySelector('blockquote')?.textContent || '').slice(0, 500) || undefined,
   };
-  return { account, thread, id, nativeId, identityStamp, removed: !!removed, text: removed ? undefined : (text||'').slice(0, MAX_TEXT),
+  return { account, thread, id, nativeId, identityStamp, notice, removed: !!removed, text: removed ? undefined : (text||'').slice(0, MAX_TEXT),
     media,waitingVoice,kind:!media.length&&emojiOnly(text)?'emoji':undefined,truncated: !removed && (text||'').length > MAX_TEXT, ...details };
 }
 
@@ -207,10 +206,10 @@ const rowProps = row => {
   return row[knownPropsKey] ?? null;
 };
 
-export function installMessageAdapter(config, emit, count) {
+export function installMessageAdapter(config, emit, count, inspect = () => undefined) {
   const pending = new Set(), scopes = new Set(), scrollTargets = new Set();
-  let timer = null, serial = 0, seen = new WeakMap(), failed = new WeakMap(), dirty = new WeakSet(), anchors = new WeakMap(),
-    snapshots = new WeakMap(), replacements = new WeakMap(), scrollEpoch = 0, sweep = null, repeatSweep = false,
+  let timer = null, serial = 0, seen = new WeakMap(), failed = new WeakMap(), dirty = new WeakSet(), evidenceByRow = new WeakMap(),
+    snapshots = new WeakMap(), replacements = new WeakMap(), sweep = null, repeatSweep = false,
     scrollTimer = null, scrollDeadline = 0, scrollOverflow = false, wideDetail = false, lastScopePrune = 0;
   const rowWalker = root => document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
     acceptNode:node => node.matches(ROW_SELECTOR) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
@@ -227,8 +226,6 @@ export function installMessageAdapter(config, emit, count) {
     else for (const target of targets) if (target.isConnected) scan(target, true);
   }
   document.addEventListener("scroll", event => {
-    // The epoch must move immediately: it guards row recycling during a scroll.
-    scrollEpoch++;
     if (!config().archive || !(event.target instanceof Element)) return;
     if (scrollTargets.size < 8) scrollTargets.add(event.target); else scrollOverflow = true;
     const now = performance.now();
@@ -242,14 +239,11 @@ export function installMessageAdapter(config, emit, count) {
     if (!timer) timer = setTimeout(process, 120);
     return accepted;
   };
-  // A scroll only needs to re-read a row whose DOM or identity changed. An
-  // unchanged row just renews the epoch that keeps its recall matchable.
+  // A scroll only needs to re-read a row whose DOM or identity changed.
   function queueScrolled(row) {
     const key = rowKey(row), known = seen.get(row);
     if (!dirty.has(row)) {
       if (known && known.key === key && known.props === rowProps(row) && !known.waitingVoice) {
-        const snapshot = snapshots.get(row);
-        if (snapshot) { snapshot.scrollEpoch = scrollEpoch; anchors.set(row.closest('[role="article"]') || row, snapshot); }
         return true;
       }
       if (failed.get(row) === key) return true;
@@ -275,6 +269,24 @@ export function installMessageAdapter(config, emit, count) {
     if (scopes.size >= MAX_SCOPES) { pruneScopes(); if (scopes.size >= MAX_SCOPES) { watchEverywhere(); return; } }
     scopes.add(scope); detail.observe(scope, DETAIL_OPTIONS);
   }
+  function watchEvidence(row, request, lookup) {
+    lookup.then(value => {
+      if (evidenceByRow.get(row) !== request || !row.isConnected || !config().archive) return;
+      request.value = value; request.pending = false;
+      queue(row);
+      // LS can update just after React commits a notice. Re-read briefly
+      // when the new DOM still corresponds to a previously captured ID.
+      const delay = [250, 1000, 3000][request.attempts++];
+      const missing = value === null && snapshots.get(row)?.id === nativeMessageId(row);
+      const staleText = value?.removed === false && value.text &&
+        !leavesOf(row, '[dir="auto"],[data-message-text],a[href]').some(node => normalized(textWithEmoji(node)) === normalized(value.text));
+      if (delay && (missing || staleText)) setTimeout(() => {
+        if (evidenceByRow.get(row) !== request || !row.isConnected || !config().archive) return;
+        const next = inspect(rawMessageId(row));
+        if (next?.then) watchEvidence(row, request, next);
+      }, delay);
+    });
+  }
   function process() {
     timer = null;
     if (!config().archive) { pending.clear(); return; }
@@ -284,38 +296,49 @@ export function installMessageAdapter(config, emit, count) {
       if (!row.isConnected) continue;
       watchScope(row);
       dirty.delete(row);
+      const key = rowKey(row), nativeId = nativeMessageId(row);
+      if (nativeId && restoredBubble(row)?.getAttribute('data-pff-restored') === nativeId &&
+          seen.get(row)?.nativeId === nativeId) continue;
+      const signature = JSON.stringify([key, row.textContent]);
+      let evidence = evidenceByRow.get(row);
+      if (evidence?.signature !== signature) {
+        const lookup = rawMessageId(row) ? inspect(rawMessageId(row)) : undefined;
+        const request = { signature, pending: !!lookup?.then, value: lookup, attempts: 0 };
+        evidenceByRow.set(row, request); evidence = request;
+        if (request.pending) watchEvidence(row, request, lookup);
+      }
+      if (evidence.pending) continue;
       let item;
-      try { item = describeRow(row, count, config()); } catch { count("adapterErrors"); continue; }
-      if (!item) { failed.set(row, rowKey(row)); count("unidentifiedRows"); continue; }
+      try { item = describeRow(row, count, config(), evidence.value); } catch { count("adapterErrors"); continue; }
+      if (!item) { failed.set(row, key); count("unidentifiedRows"); continue; }
       failed.delete(row);
-      const anchor = row.closest('[role="article"]') || row;
-      const replacement = replacements.get(row);
-      const prior = replacement?.expiresAt > Date.now() ? replacement : anchors.get(anchor);
-      if (item.removed && prior && item.id !== prior.id && item.account === prior.account &&
-          item.identityStamp && item.identityStamp === prior.identityStamp &&
-          ((prior.verifiedReplacement && replacement === prior) || (prior.scrollEpoch === scrollEpoch &&
-          (prior.row === row || (!prior.row.isConnected && anchor.querySelectorAll('[data-message-id]').length === 1))))) {
-        item.tombstoneId = item.id; item.id = prior.id; item.thread = prior.thread;
-        anchors.set(anchor, {row,id:item.id,account:item.account,thread:item.thread,identityStamp:item.identityStamp,scrollEpoch});
+      const prior = replacements.get(row);
+      if (item.removed && evidence.value?.originalId) {
+        item.tombstoneId = item.id; item.id = evidence.value.originalId;
+      } else if (item.removed && evidence.value === undefined && prior && prior.expiresAt > Date.now() &&
+          item.id !== prior.id && item.account === prior.account && item.identityStamp && item.identityStamp === prior.identityStamp &&
+          prior.neighbours.every(({node, stamp}) =>
+            node.parentNode === prior.root.parentNode && (node === prior.root.previousSibling || node === prior.root.nextSibling) &&
+            neighbourStamp(node) === stamp) && prior.root.parentNode === prior.parent && prior.root.contains(row)) {
+        // The slot can support a transient restore. Only the bridge can
+        // authorize an archive alias for a different ID.
+        item.id = prior.id; item.thread = prior.thread;
       }
-      if (!item.removed) {
-        const snapshot={ row, id: item.id, account: item.account, thread: item.thread, identityStamp: item.identityStamp, scrollEpoch };
-        anchors.set(anchor,snapshot);snapshots.set(row,snapshot);
-      }
-      const fingerprint = JSON.stringify([item.account, item.thread, item.id, item.removed, item.text, item.tombstoneId,item.media.map(m=>[m.kind,m.sourceId,m.position,m.subtype]),item.kind,item.senderId,item.sentAt,item.senderName,item.replyText]);
-      const previous = seen.get(row), key = rowKey(row);
-      if (previous?.fingerprint === fingerprint) { previous.key = key; previous.props = rowProps(row); previous.waitingVoice = !!item.waitingVoice; if(item.waitingVoice)requestVoicePreload(row,{...item,token:row.getAttribute('data-pff-row')});replacements.delete(row); continue; }
+      if (!item.removed) snapshots.set(row, { row, id: item.id, account: item.account, thread: item.thread,
+        identityStamp: item.identityStamp, stamp: signature });
+      const fingerprint = JSON.stringify([item.account, item.thread, item.id, item.removed, item.text, item.notice,item.tombstoneId,item.media.map(m=>[m.kind,m.sourceId,m.position,m.subtype]),item.kind,item.senderId,item.sentAt,item.senderName,item.replyText]);
+      const previous = seen.get(row);
+      if (previous?.fingerprint === fingerprint) { previous.key = key; previous.props = rowProps(row); previous.waitingVoice = !!item.waitingVoice; if(item.waitingVoice)requestVoicePreload(row,{...item,token:row.getAttribute('data-pff-row')});continue; }
       const token = `pff-${++serial}`;
       if (!item.waitingVoice&&emit({ ...item, token }) === false) {
         for (const waiting of rows.slice(index)) pending.add(waiting);
         break;
       }
-      replacements.delete(row);
       for (const host of row.querySelectorAll('[data-pff-host]')) host.remove();
       row.setAttribute("data-pff-row", token);
       row.setAttribute("data-pff-key", JSON.stringify([item.account, item.thread, item.id]));
       if(item.waitingVoice)requestVoicePreload(row,{...item,token});
-      seen.set(row, { fingerprint, key, props: rowProps(row), waitingVoice: !!item.waitingVoice });
+      seen.set(row, { fingerprint, key, nativeId, props: rowProps(row), waitingVoice: !!item.waitingVoice });
       count(item.removed ? "tombstonesObserved" : "messagesObserved");
     }
     // Resume a bounded DOM walk when a burst exceeds the retained row set.
@@ -337,56 +360,39 @@ export function installMessageAdapter(config, emit, count) {
     // Bound retained nodes even on a busy feed or very long conversation.
     for (const row of root.querySelectorAll(ROW_SELECTOR)) if (!(scrolled ? queueScrolled : queue)(row)) break;
   };
+  function neighbourStamp(node) {
+    const row = node.matches(ROW_SELECTOR) ? node : node.querySelector(ROW_SELECTOR);
+    const snapshot = row && snapshots.get(row);
+    return snapshot && snapshot.stamp === JSON.stringify([rowKey(row), row.textContent]) ? snapshot.stamp : null;
+  }
   function handle(mutations) {
     if (!config().archive || !mutations.length) return;
     if (performance.now() - lastScopePrune > SCOPE_PRUNE_MS && scopes.size) pruneScopes();
-    const changedParents=new Map(), slots=new Map(), addedByMutation=new Map();let slotCount=0;
-    const rowsIn=node=>node instanceof Element?[...(node.matches(ROW_SELECTOR)?[node]:[]),...node.querySelectorAll(ROW_SELECTOR)]:[];
-    for(const mutation of mutations){
-      if(mutation.type!=="childList"||mutation.target.parentElement?.closest('[data-pff-host]'))continue;
-      // React can replace several articles in one observer callback. Keep
-      // each atomic remove+add pair instead of merging all pairs by parent.
-      const removedRows=[...mutation.removedNodes].flatMap(rowsIn);
-      const addedRows=[...mutation.addedNodes].flatMap(rowsIn);addedByMutation.set(mutation,addedRows);
-      const old=removedRows.map(row=>snapshots.get(row)).filter(Boolean);
-      if(old.length===1&&removedRows.length===1&&addedRows.length===1&&old[0].scrollEpoch===scrollEpoch){
-        replacements.set(addedRows[0],{...old[0],verifiedReplacement:true,expiresAt:Date.now()+8000});
-      }
-      // React's actual mobile-update path emits removeChild and insertBefore
-      // separately. Identify a replacement by the same parent AND the exact
-      // previous/next sibling objects recorded by both mutations. This is not
-      // a search by row index, message text or timestamp. Ambiguous slots and
-      // whole-container replacements are deliberately excluded.
-      if((mutation.previousSibling||mutation.nextSibling)&&removedRows.length<=1&&addedRows.length<=1&&slotCount<256){
-        let byPrevious=slots.get(mutation.target);
-        if(!byPrevious&&slots.size<128){byPrevious=new Map();slots.set(mutation.target,byPrevious);}
-        if(byPrevious){
-          let byNext=byPrevious.get(mutation.previousSibling);
-          if(!byNext){byNext=new Map();byPrevious.set(mutation.previousSibling,byNext);}
-          let slot=byNext.get(mutation.nextSibling);
-          if(!slot){slot={removed:new Set(),added:new Set()};byNext.set(mutation.nextSibling,slot);slotCount++;}
-          for(const snapshot of old)if(slot.removed.size<2)slot.removed.add(snapshot);
-          for(const row of addedRows)if(slot.added.size<2)slot.added.add(row);
-        }
-      }
-      let group=changedParents.get(mutation.target);
-      if(!group){if(changedParents.size>=128)continue;group={removed:new Set(),added:new Set()};changedParents.set(mutation.target,group);}
-      for(const row of removedRows){
-        const snapshot=snapshots.get(row);if(snapshot&&group.removed.size<2)group.removed.add(snapshot);
-      }
-      for(const row of addedRows)if(group.added.size<2)group.added.add(row);
+    const slots = new Map(), addedByMutation = new Map();
+    const rowsIn = node => node instanceof Element ? [...(node.matches(ROW_SELECTOR) ? [node] : []), ...node.querySelectorAll(ROW_SELECTOR)] : [];
+    for (const mutation of mutations) {
+      if (mutation.type !== "childList" || mutation.target.parentElement?.closest('[data-pff-host]')) continue;
+      const removed = [...mutation.removedNodes].flatMap(rowsIn), added = [...mutation.addedNodes].flatMap(rowsIn);
+      addedByMutation.set(mutation, added);
+      if ((!removed.length && !added.length) || removed.length > 1 || added.length > 1 || mutation.removedNodes.length > 1 || mutation.addedNodes.length > 1) continue;
+      const previous = mutation.previousSibling, next = mutation.nextSibling;
+      const neighbours = [previous, next].filter(node => node instanceof Element && node.parentNode === mutation.target && neighbourStamp(node))
+        .map(node => ({node, stamp: neighbourStamp(node)}));
+      if (!neighbours.length) continue;
+      let candidates = slots.get(mutation.target);
+      if (!candidates) slots.set(mutation.target, candidates = new Map());
+      let byNext = candidates.get(previous);
+      if (!byNext) candidates.set(previous, byNext = new Map());
+      let slot = byNext.get(next);
+      if (!slot) byNext.set(next, slot = {removed: [], added: [], neighbours});
+      slot.removed.push(...removed); slot.added.push(...added.map(row => ({row, root: mutation.addedNodes[0]})));
     }
-    for(const byPrevious of slots.values())for(const byNext of byPrevious.values())for(const slot of byNext.values()){
-      if(slot.removed.size!==1||slot.added.size!==1)continue;
-      const prior=[...slot.removed][0],row=[...slot.added][0];
-      if(prior.scrollEpoch===scrollEpoch)replacements.set(row,{...prior,verifiedReplacement:true,expiresAt:Date.now()+8000});
-    }
-    for(const group of changedParents.values()){
-      // Pair only a direct, unique DOM replacement under the same parent in
-      // the same commit, never a timestamp search across the conversation.
-      if(group.removed.size!==1||group.added.size!==1)continue;
-      const prior=[...group.removed][0],row=[...group.added][0];
-      if(prior.scrollEpoch===scrollEpoch)replacements.set(row,{...prior,verifiedReplacement:true,expiresAt:Date.now()+8000});
+    for (const [parent, candidates] of slots) for (const byNext of candidates.values()) for (const slot of byNext.values()) {
+      if (slot.removed.length !== 1 || slot.added.length !== 1) continue;
+      const prior = snapshots.get(slot.removed[0]);
+      const {row, root} = slot.added[0];
+      if (prior && !prior.row.isConnected) replacements.set(row, {...prior, parent, root,
+        neighbours: slot.neighbours, expiresAt: Date.now() + 8000});
     }
     const visited = new Set();
     for (const mutation of mutations) {
@@ -405,10 +411,10 @@ export function installMessageAdapter(config, emit, count) {
   }
   const structure = new MutationObserver(handle), detail = new MutationObserver(handle);
   const start = () => {
-    structure.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-message-id", "data-mid", "data-is-unsent"] });
+    structure.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-message-id", "data-mid", "id", "aria-label", "data-is-unsent"] });
     scan(document);
   };
   if (document.documentElement) start(); else document.addEventListener("DOMContentLoaded", start, { once: true });
-  return { mediaChanged(row){seen.delete(row);queue(row);},
-    forget(token){if(typeof token!=='string'||!/^pff-\d+$/.test(token))return;const row=document.querySelector(`[data-pff-row="${token}"]`);if(row){seen.delete(row);failed.delete(row);dirty.add(row);}},rescan() { seen = new WeakMap(); failed = new WeakMap(); scan(document); }, reset() { seen = new WeakMap(); failed = new WeakMap(); dirty = new WeakSet(); anchors = new WeakMap();snapshots=new WeakMap();replacements=new WeakMap();pending.clear();sweep=null;repeatSweep=false; } };
+  return { mediaChanged(row, sourceChanged = false){seen.delete(row);if(sourceChanged)evidenceByRow.delete(row);queue(row);},
+    forget(token){if(typeof token!=='string'||!/^pff-\d+$/.test(token))return;const row=document.querySelector(`[data-pff-row="${token}"]`);if(row){seen.delete(row);failed.delete(row);dirty.add(row);}},rescan() { seen = new WeakMap(); failed = new WeakMap(); scan(document); }, reset() { seen = new WeakMap(); failed = new WeakMap(); dirty = new WeakSet(); evidenceByRow = new WeakMap();snapshots=new WeakMap();replacements=new WeakMap();pending.clear();sweep=null;repeatSweep=false; }, stop() { this.reset();structure.disconnect();detail.disconnect();scopes.clear();clearTimeout(timer);clearTimeout(scrollTimer);scrollTargets.clear(); } };
 }

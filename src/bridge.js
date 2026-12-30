@@ -49,7 +49,13 @@ export function installBridgeAdapter(config, emit, count) {
   // Sender and send time of recent messages of any kind, by canonical ID. The
   // DOM source has neither for a photo or voice note; a recall batch with
   // several messages is paired through the send time kept here.
-  const known = new Map();
+  const known = new Map(), recalled = new Map();
+  function rememberRecall(id, details, originalId) {
+    if (!id) return;
+    id = canonicalMessageId(id);
+    recalled.delete(id); recalled.set(id, { senderId: details?.senderId, sentAt: details?.sentAt, removed: true, originalId });
+    if (recalled.size > MAX_KNOWN) recalled.delete(recalled.keys().next().value);
+  }
   function remember(value) {
     if (typeof value.msgId !== "string") return;
     const id = canonicalMessageId(value.msgId), ts = Number(value.ts), order = Number(value.sortOrderMs);
@@ -70,15 +76,31 @@ export function installBridgeAdapter(config, emit, count) {
   }
   // Messenger's in-memory database, resolved once so a read can start
   // synchronously, before Facebook's own delete handler runs.
-  let database = null;
+  let database = null, databasePending = null;
   function loadDatabase() {
     if (database) return database;
     try {
       const value = required("LSDatabaseSingleton")?.LSDatabaseSingleton;
-      if (value && typeof value.then === "function") value.then(db => { database = db; }, () => {});
+      if (value && typeof value.then === "function") databasePending ||= Promise.resolve(value).then(db => database = db, () => null);
       else if (value) database = value;
     } catch {}
     return database;
+  }
+  function inspect(nativeId) {
+    if (!enabled()) return undefined;
+    const id = canonicalMessageId(nativeId);
+    if (recalled.has(id)) return recalled.get(id);
+    const db = loadDatabase(), ReQL = required("ReQL");
+    if ((!db && !databasePending) || !ReQL?.firstAsync || !ReQL?.fromTableAscending) return wrappedOnce || storeOnce ? false : undefined;
+    return (async () => {
+      try {
+        const table = (db || await databasePending)?.tables?.messages;
+        if (!table) return null;
+        const row = await ReQL.firstAsync(ReQL.fromTableAscending(table)
+          .filter(row => canonicalMessageId(row.messageId) === id));
+        return recalled.get(id) || readRow(row, true);
+      } catch { return null; }
+    })();
   }
   // Reads Messenger's in-memory row for a message that is about to be deleted.
   function rescue(nativeId) {
@@ -88,13 +110,13 @@ export function installBridgeAdapter(config, emit, count) {
       return ReQL.firstAsync(ReQL.fromTableAscending(table).filter(r => r.messageId === nativeId)).then(row => readRow(row), () => null);
     } catch { return Promise.resolve(null); }
   }
-  function readRow(row) {
+  function readRow(row, includeUnsent = false) {
     try {
-      if (!row || row.isUnsent === true) return null;
+      if (!row || (!includeUnsent && row.isUnsent === true)) return null;
       const text = unvault(row.text), I64 = required("I64");
-      const number = value => { try { return Array.isArray(value) ? I64?.to_string(value) : typeof value === "string" ? value : undefined; } catch { return undefined; } };
+      const number = value => { try { return Array.isArray(value) ? I64?.to_string(value) : (typeof value === "string" || typeof value === "bigint" || Number.isSafeInteger(value)) ? String(value) : undefined; } catch { return undefined; } };
       const sent = Number(number(row.timestampMs));
-      return { text, senderId: digits(number(row.senderId)), sentAt: Number.isSafeInteger(sent) && sent > 1e12 && sent < 4e12 ? sent : undefined,
+      return { text, removed: row.isUnsent === true, senderId: digits(number(row.senderId)), sentAt: Number.isSafeInteger(sent) && sent > 1e12 && sent < 4e12 ? sent : undefined,
         replyText: unvault(row.replyMessageText) || undefined };
     } catch { return null; }
   }
@@ -107,6 +129,9 @@ export function installBridgeAdapter(config, emit, count) {
           senderId: row.senderId, sentAt: row.sentAt, replyText: row.replyText?.slice(0, 500) });
         if (item && emit(item) !== false) count("bridgeRescued");
       }
+      rememberRecall(originalId, row || known.get(canonicalMessageId(originalId)));
+      if (tombstoneId && canonicalMessageId(tombstoneId) !== canonicalMessageId(originalId))
+        rememberRecall(tombstoneId, row || known.get(canonicalMessageId(originalId)), canonicalMessageId(originalId));
       const removal = observation({ nativeId: originalId, removed: true, tombstoneId: tombstoneId ? canonicalMessageId(tombstoneId) : undefined, recheck: tombstoneId || (sameRow ? originalId : undefined) });
       if (removal && emit(removal) !== false) count("bridgeRecalls");
     })().catch(() => count("bridgeErrors"));
@@ -134,7 +159,7 @@ export function installBridgeAdapter(config, emit, count) {
       if (!value || typeof value !== "object") continue;
       if (event.tag === "NewMsg" && value.type_ === "Revoked") {
         const ts = Number(value.ts), order = Number(value.sortOrderMs);
-        const list = revoked.get(value.chatJid) || []; list.push({ id: value.msgId, sentAt: Number.isSafeInteger(ts) ? ts * 1000 : undefined, order: Number.isSafeInteger(order) ? order : undefined }); revoked.set(value.chatJid, list);
+        const list = revoked.get(value.chatJid) || []; list.push({ id: value.msgId, senderId: digits(value.sender), sentAt: Number.isSafeInteger(ts) ? ts * 1000 : undefined, order: Number.isSafeInteger(order) ? order : undefined }); revoked.set(value.chatJid, list);
         continue;
       }
       if (event.tag === "NewMsg") remember(value);
@@ -147,17 +172,28 @@ export function installBridgeAdapter(config, emit, count) {
       // a replacement keeps its original's send time: pair the ones where exactly
       // one deletion and one replacement share it. Anything else is still a
       // recall of each ID, without guessing which tombstone is whose.
-      const same = (seen, item) => !!seen && (seen.order !== undefined && item.order !== undefined ? seen.order === item.order : seen.sentAt !== undefined && seen.sentAt === item.sentAt);
-      const seenFor = entry => known.get(canonicalMessageId(entry.id));
-      for (const entry of list) {
-        let tombstone = null;
-        if (list.length === 1 && replacements.length === 1) tombstone = replacements[0].id;
-        else {
-          const matches = replacements.filter(item => same(seenFor(entry), item));
-          if (matches.length === 1 && list.filter(other => same(seenFor(other), matches[0])).length === 1) tombstone = matches[0].id;
+      (async () => {
+        const originals = await Promise.all(list.map(async entry => ({
+          ...entry, row: await entry.saved, seen: known.get(canonicalMessageId(entry.id))
+        })));
+        if (!enabled()) return;
+        const compatible = (original, item) => {
+          const sender = original.seen?.senderId ?? original.row?.senderId;
+          if (sender && item.senderId && sender !== item.senderId) return false;
+          if (original.seen?.order !== undefined && item.order !== undefined) return original.seen.order === item.order;
+          const sentAt = original.seen?.sentAt ?? original.row?.sentAt;
+          return sentAt === undefined || item.sentAt === undefined || Math.floor(sentAt / 1000) === item.sentAt / 1000;
+        };
+        const same = (entry, item) => compatible(entry, item) &&
+          ((entry.seen?.order !== undefined && item.order !== undefined) ||
+            ((entry.seen?.sentAt ?? entry.row?.sentAt) !== undefined && item.sentAt !== undefined));
+        for (const entry of originals) {
+          const matches = originals.length === 1 && replacements.length === 1 ?
+            replacements.filter(item => compatible(entry, item)) :
+            replacements.filter(item => same(entry, item) && originals.filter(other => same(other, item)).length === 1);
+          recall(entry.id, matches.length === 1 ? matches[0].id : null, entry.row);
         }
-        recall(entry.id, tombstone, entry.saved);
-      }
+      })().catch(() => count("bridgeErrors"));
     }
   }
   function wrap(original) {
@@ -165,7 +201,7 @@ export function installBridgeAdapter(config, emit, count) {
     loadDatabase();
     const wrapped = function () {
       try { observe(arguments[1]); } catch { count("bridgeErrors"); }
-      return original.apply(this, arguments);
+      return new.target ? Reflect.construct(original, arguments) : original.apply(this, arguments);
     };
     Object.defineProperty(wrapped, "length", { value: original.length });
     wrapped.__pffBridge = true;
@@ -239,7 +275,7 @@ export function installBridgeAdapter(config, emit, count) {
     if (typeof procedure !== "function" || procedure.__pffStore) return procedure;
     const wrapped = function () {
       try { observeStore(procedure, arguments); } catch { count("bridgeErrors"); }
-      return procedure.apply(this, arguments);
+      return new.target ? Reflect.construct(procedure, arguments) : procedure.apply(this, arguments);
     };
     Object.defineProperty(wrapped, "length", { value: procedure.length });
     wrapped.toString = () => Function.prototype.toString.call(procedure);
@@ -295,5 +331,5 @@ export function installBridgeAdapter(config, emit, count) {
     } catch {}
   }, 500);
   setTimeout(() => clearInterval(fallback), FALLBACK_MS);
-  return { state, details };
+  return { state, details, inspect };
 }
