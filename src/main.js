@@ -14,14 +14,19 @@ const MAX_OVERFLOW = 4000;
 const retryKey = item => `${item.account}|${item.id}`;
 
 (() => {
-  if (window.__pffInstalled) return;
-  Object.defineProperty(window, "__pffInstalled", { value: true });
+  // Installed twice only after an extension update or install on an open tab:
+  // the earlier copy lets go first, so the page is never captured twice.
+  const INSTALLED = "__pffInstalled", earlier = window[INSTALLED];
+  if (earlier && typeof earlier.stop !== "function") return;
+  try { earlier?.stop(); } catch {}
+  let session = null;
+  Object.defineProperty(window, INSTALLED, { configurable: true, value: Object.freeze({ stop: () => disconnect() }) });
   // Hooks may be installed early, but no feature activates before hydration.
   let config = Object.fromEntries(Object.entries(DEFAULTS).map(([key,value])=>[key,typeof value==='boolean'?false:value])), configured = false, queue = [], flushTimer = null, inFlight = null, batchSerial = 0, captureController = null;
   const counters = { messagesObserved: 0, tombstonesObserved: 0, unidentifiedRows: 0,
     storyBlocked: 0, focusBlocked: 0, reloadSignalsBlocked: 0, navigationsBlocked: 0, queueDropped: 0,
     missingAccount: 0, missingMessageId: 0, missingThread: 0, missingText: 0, adapterErrors: 0, voiceAutoLoaded:0,voiceAutoFailed:0,
-    bridgeActive: 0, bridgeMessages: 0, bridgeRescued: 0, bridgeRecalls: 0, bridgeErrors: 0, storeActive: 0, storeUnreadable: 0, unreadSessions: 0, unreadErrors: 0 };
+    bridgeActive: 0, bridgeMessages: 0, bridgeRescued: 0, bridgeRecalls: 0, bridgeErrors: 0, storeSwept: 0, storeActive: 0, storeUnreadable: 0, unreadSessions: 0, unreadErrors: 0 };
   let statusTimer, ackTimer, stopped = false;
   let sentItems=[],policySerial=0,retryGroups=[],retryGeneration=0;const policyRequests=new Map();
   const send = (type, data) => window.postMessage({ channel: CHANNEL, direction: "page", type, ...data }, location.origin);
@@ -48,7 +53,7 @@ const retryKey = item => `${item.account}|${item.id}`;
     }
     releaseVoicePayloads(dropped);
     // A dropped row is read again on its next change or scroll.
-    for(const item of dropped)adapter.forget(item.token);
+    for(const item of dropped){adapter.forget(item.token);bridge?.forget(item.id);}
     if(!keep.length)return;
     const group={items:keep,keys:new Set(keep.map(retryKey))};
     // Anything later about the same message, a newer capture or a recall, waits
@@ -153,7 +158,7 @@ const retryKey = item => `${item.account}|${item.id}`;
     if (stopped) return;
     stopped = true;
     for (const key of Object.keys(config)) if (typeof config[key] === "boolean") config[key] = false;
-    resetCapture(); adapter.stop(); stopVoice(); unread.scan(); early = [];
+    resetCapture(); adapter.stop(); bridge?.stop(); stopVoice(); unread.scan(); early = [];
     for (const resolve of policyRequests.values()) resolve(false);
     policyRequests.clear();
     for (const row of document.querySelectorAll('[data-pff-row]')) {
@@ -164,7 +169,8 @@ const retryKey = item => `${item.account}|${item.id}`;
   window.addEventListener("message", event => {
     const data = event.data;
     if (stopped || event.source !== window || event.origin !== location.origin || data?.channel !== CHANNEL || data.direction !== "extension") return;
-    if (data.type === "disconnect") { disconnect(); return; }
+    // A replaced copy of the extension may still say goodbye after the new one connected.
+    if (data.type === "disconnect") { if (!session || data.session === session) disconnect(); return; }
     if (data.type === "bridgeAlive" && data.batchId === inFlight) { clearTimeout(ackTimer); return; }
     if (data.type === "observationsAck" && data.batchId === inFlight) {
       clearTimeout(ackTimer);
@@ -178,6 +184,7 @@ const retryKey = item => `${item.account}|${item.id}`;
       const revision=Number.isSafeInteger(data.settingsRevision)?data.settingsRevision:0;
       if(revision<settingsRevision)return;
       settingsRevision=revision;
+      if (typeof data.session === "string") session = data.session;
       const firstConfiguration = !configured;
       const previousArchive = config.archive;
       for (const key of Object.keys(DEFAULTS)) if (typeof data.settings[key] === typeof DEFAULTS[key]) config[key] = data.settings[key];
@@ -186,10 +193,10 @@ const retryKey = item => `${item.account}|${item.id}`;
       const held = early; early = [];
       if (bridgeOn()) for (const item of held) acceptBridge(item);
       if (!config.archive) resetCapture();
-      else if (firstConfiguration || !previousArchive || data.rescan) adapter.rescan();
+      else if (firstConfiguration || !previousArchive || data.rescan) { adapter.rescan(); bridge.rescan(); }
       if (queue.length && !flushTimer) flushTimer = setTimeout(flush, 0);
       sendStatus();
-    } else if (data.type === "resetArchive"||data.type==='refreshArchive') { resetCapture();if(data.type==='refreshArchive')adapter.rescan(); }
+    } else if (data.type === "resetArchive"||data.type==='refreshArchive') { resetCapture();if(data.type==='refreshArchive'){adapter.rescan();bridge.rescan();} }
     else if (data.type === "ping") send("ready", {});
   });
   // Module-based account identity can appear after the document-start scan.

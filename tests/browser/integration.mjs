@@ -77,7 +77,7 @@ try {
   const rpc = message => ui.evaluate(async message => {
     const result = await chrome.runtime.sendMessage(message); if (!result.ok) throw Error(result.error); return result;
   }, message);
-  const initial = await rpc({ type: "status" }); assert.equal(initial.settings.maxBytes, 33554432);
+  const initial = await rpc({ type: "status" }); assert.equal(initial.settings.maxBytes, 512*1024*1024);
   assert.equal('blockSeen' in initial.settings,false);
   assert.equal(await ui.locator('[name="blockSeen"]').count(),0);
   // Simulate settings left over from an older installation.

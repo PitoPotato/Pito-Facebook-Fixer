@@ -7,6 +7,7 @@ import {tr,localeFor,registerLanguage} from './i18n.js';
 
 (() => {
   let settings = null, settingsRevision=-1, queue = [], busy = false, stopped = false, generation = 0, pageAccount = null;
+  const session = crypto.randomUUID();
   const currentAccount = () => accountId() || pageAccount;
   let restoredCache = new Map(), missingCache = new WeakMap(), redrawTimer = null, redrawSweep = null, repeatRedrawSweep = false;
   const redrawRows = new Set();
@@ -34,12 +35,12 @@ import {tr,localeFor,registerLanguage} from './i18n.js';
     stopped = true; generation++; queue = [];
     clearInterval(connection);
     removeOverlays();
-    post("disconnect");
+    post("disconnect", { session });
   }
   // The page script has no catalog of its own: it gets the few texts it shows,
   // with {count} left in place for it to fill.
   const pageTexts = () => Object.fromEntries(["unreadLabel", "unreadTag", "unreadJumpOne", "unreadJumpMany", "unreadAbove"].map(key => [key, tr(key, settings.language, { count: "{count}" })]));
-  function configure(rescan = false) { if (!stopped && settings) post("configure", { settings, settingsRevision,rescan,texts:pageTexts() }); }
+  function configure(rescan = false) { if (!stopped && settings) post("configure", { session, settings, settingsRevision,rescan,texts:pageTexts() }); }
   function acceptConfiguration(message){
     const revision=Number.isSafeInteger(message.settingsRevision)?message.settingsRevision:0;
     if(!message.settings||revision<settingsRevision)return;
@@ -283,7 +284,7 @@ import {tr,localeFor,registerLanguage} from './i18n.js';
       status.connected = true; status.configured = data.configured === true;
       status.appliedSettingsRevision=Number.isSafeInteger(data.settingsRevision)?data.settingsRevision:-1;
       const clean = {};
-      for (const key of ["messagesObserved", "tombstonesObserved", "unidentifiedRows", "storyBlocked", "focusBlocked", "reloadSignalsBlocked", "navigationsBlocked", "queueDropped", "missingAccount", "missingMessageId", "missingThread", "missingText", "adapterErrors", "voiceAutoLoaded", "voiceAutoFailed", "storeActive","storeUnreadable","bridgeActive", "bridgeMessages", "bridgeRescued", "bridgeRecalls", "bridgeErrors"]) {
+      for (const key of ["messagesObserved", "tombstonesObserved", "unidentifiedRows", "storyBlocked", "focusBlocked", "reloadSignalsBlocked", "navigationsBlocked", "queueDropped", "missingAccount", "missingMessageId", "missingThread", "missingText", "adapterErrors", "voiceAutoLoaded", "voiceAutoFailed", "storeActive","storeUnreadable","bridgeActive", "bridgeMessages", "bridgeRescued", "bridgeRecalls", "bridgeErrors", "storeSwept"]) {
         clean[key] = Number.isSafeInteger(data.counters?.[key]) ? data.counters[key] : 0;
       }
       status.counters = clean;
@@ -335,9 +336,11 @@ import {tr,localeFor,registerLanguage} from './i18n.js';
     }
   });
   async function loadConfiguration(){
-    for(let attempt=0;attempt<5;attempt++){
+    // A slow start (a restored window, a busy disk) must not leave this tab
+    // without saving for good: keep asking, at most every 15 seconds.
+    for(let attempt=0;!stopped&&!settings;attempt++){
       try{const result=await rpc({type:'config'});acceptConfiguration(result);status.error=null;post('ping');return;}
-      catch(error){status.error=error.message;status.errorCode=error.code||null;status.sourceDiagnostics=error.diagnostics||null;if(stopped)return;if(attempt<4)await new Promise(resolve=>setTimeout(resolve,250*2**attempt));}
+      catch(error){status.error=error.message;status.errorCode=error.code||null;status.sourceDiagnostics=error.diagnostics||null;if(stopped)return;await new Promise(resolve=>setTimeout(resolve,Math.min(15000,250*2**attempt)));}
     }
   }
   loadConfiguration();

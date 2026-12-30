@@ -22,7 +22,7 @@ test("scope and settings do not expand to other websites or unbounded storage", 
   assert.equal(supportedURL("https://www.facebook.com.evil.example/"), false);
   assert.equal(supportedURL("http://www.facebook.com/"), false);
   const config = normalizeSettings({ maxBytes: 1e20, maxMessages: Infinity, retentionDays: -1 });
-  assert.equal(config.maxBytes, 8192 * MiB); assert.equal(config.maxMessages, 20000); assert.equal(config.retentionDays, 0);
+  assert.equal(config.maxBytes, 8192 * MiB); assert.equal(config.maxMessages, 50000); assert.equal(config.retentionDays, 0);
 });
 
 test("removed chat privacy setting is ignored; chat read receipts are never classified for blocking", () => {

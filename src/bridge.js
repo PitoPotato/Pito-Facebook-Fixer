@@ -26,6 +26,10 @@ const STORE_PROCEDURES = ["LSInsertMessage", "LSUpsertMessage", "LSDeleteThenIns
 const STORE_FIELDS = ["messageId", "text", "senderId", "timestampMs", "isUnsent"];
 const STORE_ID = /^mid\.\$[\w-]{6,200}$/;
 const HOOK_ATTEMPTS = 400, FALLBACK_MS = 30000, MAX_KNOWN = 600;
+// Messenger loads more messages than it draws, and loaded history arrives
+// without an event. The in-memory table is read on a slow timer so those are
+// saved too. The pause grows with the cost of a read.
+const SWEEP_MS = 2500, SWEEP_HIDDEN_MS = 10000, SWEEP_COST = 60, MAX_SWEPT = 20000;
 
 const digits = value => typeof value === "string" && /^\d{1,40}$/.test(value) ? value : undefined;
 
@@ -72,7 +76,7 @@ export function installBridgeAdapter(config, emit, count) {
     const item = observation({ nativeId: value.msgId, removed: false, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT,
       senderId: digits(value.sender), sentAt: Number.isSafeInteger(ts) && ts > 1e9 && ts < 4e9 ? ts * 1000 : undefined,
       replyText: typeof value.replyContent === "string" ? unvault(value.replyContent)?.slice(0, 500) : undefined });
-    if (item && emit(item) !== false) count("bridgeMessages");
+    if (item && emit(item) !== false) { sweptMark(item.id, value.content, text); count("bridgeMessages"); }
   }
   // Messenger's in-memory database, resolved once so a read can start
   // synchronously, before Facebook's own delete handler runs.
@@ -86,10 +90,73 @@ export function installBridgeAdapter(config, emit, count) {
     } catch {}
     return database;
   }
+  // One read of the table serves every row looked up in the same turn.
+  let indexed = null;
+  function tableIndex() {
+    if (indexed) return indexed;
+    const db = loadDatabase(), ReQL = required("ReQL");
+    if (typeof ReQL?.toArrayAsync !== "function" || !ReQL.fromTableAscending || (!db && !databasePending)) return null;
+    indexed = (async () => {
+      const table = (db || await databasePending)?.tables?.messages;
+      if (!table) return null;
+      const rows = await ReQL.toArrayAsync(ReQL.fromTableAscending(table));
+      return new Map(rows.map(row => [canonicalMessageId(row.messageId), row]));
+    })().catch(() => null);
+    setTimeout(() => { indexed = null; }, 0);
+    return indexed;
+  }
+  // What was already handed over, so a sweep only reports what is new or edited.
+  const swept = new Map();
+  let sweeping = false, sweepTimer = null;
+  function sweptMark(id, raw, text) {
+    swept.delete(id); swept.set(id, { raw, text });
+    if (swept.size > MAX_SWEPT) swept.delete(swept.keys().next().value);
+  }
+  async function sweep() {
+    if (sweeping || !enabled()) return;
+    sweeping = true;
+    try {
+      const index = await tableIndex();
+      if (!index || !enabled()) return;
+      for (const [id, row] of index) {
+        const known = swept.get(id);
+        if (row.isUnsent === true) {
+          // Chats without end-to-end encryption keep the ID when a message is recalled.
+          if (known && !known.removed && STORE_ID.test(id) && storeSeen.get(id) !== true) { known.removed = true; mark(id, true); recall(row.messageId, null, null, true); }
+          continue;
+        }
+        if (row.isAdminMessage === true || typeof row.text !== "string" || !row.text || known?.raw === row.text) continue;
+        const saved = readRow(row);
+        if (!saved?.text?.trim()) continue;
+        if (known?.text === saved.text) { known.raw = row.text; continue; }
+        const item = observation({ nativeId: row.messageId, removed: false, text: saved.text.slice(0, MAX_TEXT), truncated: saved.text.length > MAX_TEXT,
+          senderId: saved.senderId, sentAt: saved.sentAt, replyText: saved.replyText?.slice(0, 500) });
+        if (!item) continue;
+        if (emit(item) === false) return; // The queue is full: the rest waits for the next sweep.
+        sweptMark(id, row.text, saved.text); count("storeSwept");
+      }
+    } catch { count("bridgeErrors"); }
+    finally { sweeping = false; }
+  }
+  function scheduleSweep(delay = 0) {
+    clearTimeout(sweepTimer);
+    sweepTimer = setTimeout(async () => {
+      const started = performance.now();
+      await sweep();
+      const cost = performance.now() - started;
+      if (!closed) scheduleSweep(Math.max(document.hidden ? SWEEP_HIDDEN_MS : SWEEP_MS, Math.min(60000, cost * SWEEP_COST)));
+    }, delay);
+  }
+  let closed = false;
   function inspect(nativeId) {
     if (!enabled()) return undefined;
     const id = canonicalMessageId(nativeId);
     if (recalled.has(id)) return recalled.get(id);
+    const index = tableIndex();
+    if (index) return index.then(rows => {
+      const row = rows?.get(id);
+      return recalled.get(id) || (row ? readRow(row, true) : null);
+    });
     const db = loadDatabase(), ReQL = required("ReQL");
     if ((!db && !databasePending) || !ReQL?.firstAsync || !ReQL?.fromTableAscending) return wrappedOnce || storeOnce ? false : undefined;
     return (async () => {
@@ -139,6 +206,8 @@ export function installBridgeAdapter(config, emit, count) {
   // Another wrapper around this one (a second tool, a re-assignment) must not
   // make the same batch count twice.
   const seenBatches = new WeakSet();
+  // Per installation: after an extension update a new copy hooks in over the old one.
+  const own = new WeakSet(), trapped = new WeakSet(), attached = new WeakSet();
   function observe(events) {
     if (!Array.isArray(events) || seenBatches.has(events) || !enabled()) return;
     seenBatches.add(events);
@@ -197,32 +266,32 @@ export function installBridgeAdapter(config, emit, count) {
     }
   }
   function wrap(original) {
-    if (typeof original !== "function" || original.__pffBridge) return original;
+    if (typeof original !== "function" || own.has(original)) return original;
     loadDatabase();
     const wrapped = function () {
       try { observe(arguments[1]); } catch { count("bridgeErrors"); }
       return new.target ? Reflect.construct(original, arguments) : original.apply(this, arguments);
     };
     Object.defineProperty(wrapped, "length", { value: original.length });
-    wrapped.__pffBridge = true;
+    own.add(wrapped);
     if (!wrappedOnce) { wrappedOnce = true; state.patchedAt = Math.round(performance.now()); count("bridgeActive"); }
     return wrapped;
   }
   // handleEvents is assigned by the module's factory onto the exports object
   // the module system creates for it; both may be replaced, so both are watched.
   function trapExports(exports) {
-    if (!exports || typeof exports !== "object" || exports.__pffTrapped) return;
+    if (!exports || typeof exports !== "object" || trapped.has(exports)) return;
     try {
-      Object.defineProperty(exports, "__pffTrapped", { value: true });
+      trapped.add(exports);
       if (typeof exports.handleEvents === "function") { exports.handleEvents = wrap(exports.handleEvents); return; }
       let value;
       Object.defineProperty(exports, "handleEvents", { configurable: true, enumerable: true, get: () => value, set: next => { value = wrap(next); } });
     } catch {}
   }
   function attach(record) {
-    if (!record || typeof record !== "object" || record.__pffAttached) return;
+    if (!record || typeof record !== "object" || attached.has(record)) return;
     try {
-      Object.defineProperty(record, "__pffAttached", { value: true });
+      attached.add(record);
       let exports = record.exports; trapExports(exports);
       Object.defineProperty(record, "exports", { configurable: true, enumerable: true, get: () => exports, set: next => { exports = next; trapExports(next); } });
     } catch {}
@@ -269,24 +338,24 @@ export function installBridgeAdapter(config, emit, count) {
     const reply = Number.isInteger(layout.replyMessageText) ? args[layout.replyMessageText] : undefined;
     const item = observation({ nativeId: id, removed: false, text: text.slice(0, MAX_TEXT), truncated: text.length > MAX_TEXT, senderId: sender, sentAt,
       replyText: typeof reply === "string" && reply ? reply.slice(0, 500) : undefined });
-    if (item && emit(item) !== false) { mark(id, text); count("bridgeMessages"); }
+    if (item && emit(item) !== false) { mark(id, text); sweptMark(id, args[layout.text], text); count("bridgeMessages"); }
   }
   function wrapProcedure(procedure) {
-    if (typeof procedure !== "function" || procedure.__pffStore) return procedure;
+    if (typeof procedure !== "function" || own.has(procedure)) return procedure;
     const wrapped = function () {
       try { observeStore(procedure, arguments); } catch { count("bridgeErrors"); }
       return new.target ? Reflect.construct(procedure, arguments) : procedure.apply(this, arguments);
     };
     Object.defineProperty(wrapped, "length", { value: procedure.length });
     wrapped.toString = () => Function.prototype.toString.call(procedure);
-    wrapped.__pffStore = true;
+    own.add(wrapped);
     if (!storeOnce) { storeOnce = true; count("storeActive"); }
     return wrapped;
   }
   function attachProcedure(record) {
-    if (!record || typeof record !== "object" || record.__pffStoreAttached) return;
+    if (!record || typeof record !== "object" || attached.has(record)) return;
     try {
-      Object.defineProperty(record, "__pffStoreAttached", { value: true });
+      attached.add(record);
       for (const key of ["exports", "defaultExport"]) {
         let value = wrapProcedure(record[key]);
         Object.defineProperty(record, key, { configurable: true, enumerable: true, get: () => value, set: next => { value = wrapProcedure(next); } });
@@ -327,9 +396,16 @@ export function installBridgeAdapter(config, emit, count) {
   const fallback = setInterval(() => {
     try {
       const exports = required("__debug")?.modulesMap?.[TARGET]?.exports;
-      if (exports && typeof exports.handleEvents === "function" && !exports.handleEvents.__pffBridge) exports.handleEvents = wrap(exports.handleEvents);
+      if (exports && typeof exports.handleEvents === "function" && !own.has(exports.handleEvents)) exports.handleEvents = wrap(exports.handleEvents);
     } catch {}
   }, 500);
   setTimeout(() => clearInterval(fallback), FALLBACK_MS);
-  return { state, details, inspect };
+  scheduleSweep(1500);
+  const onVisible = () => { if (!document.hidden) scheduleSweep(200); };
+  document.addEventListener("visibilitychange", onVisible);
+  return { state, details, inspect,
+    // Everything loaded is offered again, for example after saving is switched on.
+    rescan() { swept.clear(); scheduleSweep(0); },
+    forget(id) { swept.delete(id); },
+    stop() { closed = true; clearTimeout(sweepTimer); clearInterval(fallback); document.removeEventListener("visibilitychange", onVisible); } };
 }

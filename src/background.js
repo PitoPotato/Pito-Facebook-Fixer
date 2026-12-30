@@ -1,5 +1,5 @@
 import { Archive, retentionPolicy } from "./archive.js";
-import { DEFAULTS, MAX_BATCH, messageMeta, normalizeSettings, validId } from "./shared.js";
+import { DEFAULTS, MAX_BATCH, messageMeta, normalizeSettings, upgradeSettings, validId } from "./shared.js";
 import { classifySender, senderDiagnostics } from "./sender.js";
 import {MAX_ASSETS,MAX_MESSAGE_MEDIA_BYTES,MAX_VIDEO_BYTES,UPLOAD_CHUNK_BYTES,assetLimit,validMediaDescriptor,decodeBase64,readMedia,detectedMime,mediaUrlKey} from './media.js';
 import { sessionKeys } from "./keys.js";
@@ -10,6 +10,7 @@ const archive = new Archive(undefined, sessionKeys);
 // Shown in diagnostics; follows the manifest so a bug report names the real build.
 const SOURCE_BUILD = `${chrome.runtime.getManifest?.().version || "dev"}-archive-v1`;
 const UPLOAD_TTL = 60000, MAX_UPLOAD_BUFFER = 96 * 1024 * 1024;
+const FACEBOOK_TABS = ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"];
 let chain = Promise.resolve(), pending = 0;
 const uploads = new Map();
 const settings = async () => normalizeSettings((await chrome.storage.local.get("settings")).settings);
@@ -38,7 +39,7 @@ async function notifyStats() {
   await chrome.runtime.sendMessage({ type: "archiveStats", stats: await withDisk(await archive.stats()) }).catch(() => {});
 }
 async function broadcast(message) {
-  const tabs = await chrome.tabs.query({ url: ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"] });
+  const tabs = await chrome.tabs.query({ url: FACEBOOK_TABS });
   await Promise.allSettled(tabs.map(tab => chrome.tabs.sendMessage(tab.id, message)));
 }
 // Facebook tabs and any open settings page both show what is saved.
@@ -392,19 +393,43 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   return true;
 });
 async function initialize() {
-  const existing = await chrome.storage.local.get(['settings','settingsRevision']);
-  const normalized=normalizeSettings(existing.settings||DEFAULTS);
+  const existing = await chrome.storage.local.get(['settings','settingsRevision','limitsRaised']);
+  const normalized=normalizeSettings(existing.limitsRaised?existing.settings||DEFAULTS:upgradeSettings(existing.settings||DEFAULTS));
+  if(!existing.limitsRaised)await chrome.storage.local.set({limitsRaised:true});
   if(JSON.stringify(existing.settings)!==JSON.stringify(normalized))await chrome.storage.local.set({settings:normalized,settingsRevision:Math.max(Date.now(),(existing.settingsRevision||0)+1)});
   await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
   await chrome.alarms.create("archive-cleanup", { periodInMinutes: 30 });
 }
 const startUp = () => exclusive(initialize).then(async () => { await maintain(await settings()); await sealRemaining(); }).catch(console.error);
+// Tabs that were already open run no script, or a replaced one that can no longer
+// save. Give them the current one, so nothing is missed until they are reloaded.
+async function connectOpenTabs() {
+  if (!chrome.scripting?.executeScript) return;
+  for (const tab of await chrome.tabs.query({ url: FACEBOOK_TABS })) {
+    if (tab.discarded) continue;
+    const alive = await chrome.tabs.sendMessage(tab.id, { type: "tabStatus" }).then(Boolean, () => false);
+    if (alive) continue;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", files: ["main.js"] });
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js", "labels.js"] });
+    } catch (error) { console.warn(error.message); }
+  }
+}
 chrome.runtime.onInstalled.addListener(startUp);
+// Session storage starts empty when the extension is installed, updated, reloaded
+// or switched back on, and survives the worker going to sleep. The wait lets a
+// loading page start by itself and a replaced script take its changes back.
+async function connectOnce() {
+  if (!chrome.storage.session || (await chrome.storage.session.get("connected")).connected) return;
+  await chrome.storage.session.set({ connected: true });
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  await connectOpenTabs();
+}
+connectOnce().catch(console.error);
 chrome.runtime.onStartup.addListener(startUp);
 // Optional: ask Chrome's Memory Saver not to unload Facebook tabs, because a
 // discarded tab captures nothing. Applied when a tab asks for its settings and
 // whenever the setting changes; turning it off hands the tabs back to Chrome.
-const FACEBOOK_TABS = ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"];
 function keepTab(id, keep) { try { chrome.tabs?.update?.(id, { autoDiscardable: !keep })?.catch(() => {}); } catch {} }
 async function keepTabs(keep) { for (const tab of await chrome.tabs.query({ url: FACEBOOK_TABS })) if (tab.autoDiscardable === keep) keepTab(tab.id, keep); }
 chrome.storage.onChanged?.addListener((changes,area)=>{

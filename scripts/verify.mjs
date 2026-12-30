@@ -46,6 +46,8 @@ await run("Chat popup focus and read-receipt guard", "tests/browser/popup.mjs", 
 await run("Unread chat boundaries and jump controls", "tests/browser/unread.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Chat labels and folders in Messenger and settings", "tests/browser/labels.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Settings page: locking, dialogs, search, narrow and high-contrast layouts", "tests/browser/ui-regressions.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
+await run("Every delivery path, kind of text and edge case", "tests/browser/capture-matrix.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
+await run("Install and update while Facebook is open", "tests/browser/open-tab.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Reused rows, late replies and extension reload", "tests/browser/capture-regressions.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 await run("Actual toolbar popup sizing and autosave", "tests/browser/popup-action.mjs", existsSync(current)?{PFF_TEST_BROWSER:current}:{});
 console.log("\n[VERIFY] All automated checks passed. Production Facebook QA remains a separate requirement.");

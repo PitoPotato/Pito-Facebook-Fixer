@@ -3,7 +3,7 @@ export const MiB = 1024 * 1024;
 export const DEFAULTS = Object.freeze({
   archive: true, antiReload: true, focusGuard: true,
   blockStory: false, theme: 'system', language: 'en',
-  maxBytes: 32 * MiB, maxMessages: 20000, retentionDays: 30,
+  maxBytes: 512 * MiB, maxMessages: 50000, retentionDays: 30,
   cleanupRemoved: true, imageRetentionDays: 0, voiceRetentionDays: 0, videoRetentionDays: 0, fileRetentionDays: 0, autoVoice: true, keepTab: false,
   saveStickers: true, saveFiles: true, saveVideo: false, maxVideoMiB: 32, bridgeCapture: true, chatLabels: true, unreadDivider: true,
 });
@@ -15,6 +15,11 @@ export const MAX_BATCH = 64;
 export const HOSTS = new Set(["www.facebook.com", "web.facebook.com", "www.messenger.com", "messenger.com"]);
 export function supportedURL(value) {
   try { const u = new URL(value); return u.protocol === "https:" && HOSTS.has(u.hostname); } catch { return false; }
+}
+// Saved settings hold every value, so a raised default needs one step here:
+// 32 MiB and 20,000 messages were the defaults up to 0.8.1.
+export function upgradeSettings(value = {}) {
+  return { ...value, ...(value.maxBytes === 32 * MiB ? { maxBytes: DEFAULTS.maxBytes } : {}), ...(value.maxMessages === 20000 ? { maxMessages: DEFAULTS.maxMessages } : {}) };
 }
 export function normalizeSettings(value = {}) {
   const out = { ...DEFAULTS };

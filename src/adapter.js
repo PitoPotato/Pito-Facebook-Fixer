@@ -137,7 +137,8 @@ export function describeRow(row, skipped = () => {}, options = {}, evidence) {
   const removed = !!restored || structured || (!knownContent && !!phrase);
   // If a data source is available but hasn't identified this row, an
   // unmarked DOM payload can be a localized notice. Wait for stronger evidence.
-  const ambiguous = evidence === null && !removed && !message?.text && !explicitText;
+  const ambiguous = evidence === null && !removed && !message?.text && !explicitText &&
+    !(options.settled && labelledText);
   const target = phrase || (structured && structuredBubble(row, accessibleLabel));
   const notice = removed ? normalized(target?.textContent || "") || undefined : undefined;
   if (!removed && text == null) {
@@ -277,7 +278,7 @@ export function installMessageAdapter(config, emit, count, inspect = () => undef
       // LS can update just after React commits a notice. Re-read briefly
       // when the new DOM still corresponds to a previously captured ID.
       const delay = [250, 1000, 3000][request.attempts++];
-      const missing = value === null && snapshots.get(row)?.id === nativeMessageId(row);
+      const missing = value === null;
       const staleText = value?.removed === false && value.text &&
         !leavesOf(row, '[dir="auto"],[data-message-text],a[href]').some(node => normalized(textWithEmoji(node)) === normalized(value.text));
       if (delay && (missing || staleText)) setTimeout(() => {
@@ -285,6 +286,9 @@ export function installMessageAdapter(config, emit, count, inspect = () => undef
         const next = inspect(rawMessageId(row));
         if (next?.then) watchEvidence(row, request, next);
       }, delay);
+      // Messenger never named this row. Its own label repeating the bubble's
+      // text is enough to save it; a notice is worded differently from its label.
+      else if (missing && snapshots.get(row)?.id !== nativeMessageId(row)) { request.settled = true; queue(row); }
     });
   }
   function process() {
@@ -309,7 +313,7 @@ export function installMessageAdapter(config, emit, count, inspect = () => undef
       }
       if (evidence.pending) continue;
       let item;
-      try { item = describeRow(row, count, config(), evidence.value); } catch { count("adapterErrors"); continue; }
+      try { item = describeRow(row, count, evidence.settled ? { ...config(), settled: true } : config(), evidence.value); } catch { count("adapterErrors"); continue; }
       if (!item) { failed.set(row, key); count("unidentifiedRows"); continue; }
       failed.delete(row);
       const prior = replacements.get(row);
