@@ -176,7 +176,9 @@ async function refreshTab(){
 }
 $('refreshStatus')?.addEventListener('click',refreshTab);
 
-const emptyCopy=()=>archiveQuery&&!archiveLocked?(nextCursor?['emptySearch','emptySearchHelp']:['emptySearchDone','emptySearchDoneHelp']):archiveState==='removed'?['emptyTitle','emptyHelp']:['emptyStateNormal','emptyStateNormalHelp'];
+// Progress for a large archive arrives per message; the page shows it a few times a second.
+const paced=show=>{let at=-Infinity;return (...args)=>{if(performance.now()-at<200)return;at=performance.now();show(...args);};};
+const emptyCopy=()=>archiveQuery&&!archiveLocked||nextCursor&&!archiveRows.length&&!archiveLocked?(nextCursor?['emptySearch','emptySearchHelp']:['emptySearchDone','emptySearchDoneHelp']):archiveState==='removed'?['emptyTitle','emptyHelp']:['emptyStateNormal','emptyStateNormalHelp'];
 const searchScope=()=>staticText({removed:'stateRemoved',normal:'stateNormal',all:'stateAll'}[archiveState]);
 const emptyTitle=key=>archiveQuery&&!archiveLocked?t(key)+' · '+searchScope():t(key);
 function emptyArchive(){
@@ -206,7 +208,7 @@ function renderArchive(){
   const sender=document.createElement('p');sender.className='archive-meta';sender.textContent=senderLine(row);sender.hidden=!sender.textContent;article.append(sender);
   const reply=document.createElement('p');reply.className='archive-reply';reply.textContent=row.replyText?t('replyLine',{text:row.replyText}):'';reply.hidden=!row.replyText;article.append(reply);
   const p=document.createElement('p');p.className='message-body';p.textContent=bodyText(row);article.append(p);$('archiveRows').append(article);
-  if(row.assets?.length)mediaDisposers.push(archivedMedia(article,{account:row.account,thread:row.thread,id:row.id},row.assets,rpc,()=>article.isConnected,language));
+  if(row.assets?.length)mediaDisposers.push(archivedMedia(article,{account:row.account,thread:row.thread,id:row.id},row.assets,rpc,()=>article.isConnected,language,{recalled:!!row.removedAt}));
   let history=null;
   if(row.history?.length){const box=document.createElement('details');box.className='archive-history';history=renderHistory(row,box);article.append(box);}
   const details=document.createElement('details'),summary=document.createElement('summary'),code=document.createElement('code');summary.textContent=t('archiveInfo');code.textContent=metadataText(row);details.append(summary,code);article.append(details);
@@ -375,14 +377,14 @@ protect('exportBackup','exportStatus',async()=>{
  const password=$('exportPassword').value;
  if(password!==$('exportConfirm').value)throw Error('errPasswordMismatch');
  let labels=null;try{labels=(await rpc({type:'labels',backup:true})).labels;}catch{}
- const {blob,count,skipped,missingFiles}=await createBackup(pageArchive,password,{labels,onProgress:done=>setLine('exportStatus','backupWorking',{count:done.toLocaleString(locale())})});
+ const {blob,count,skipped,missingFiles}=await createBackup(pageArchive,password,{labels,onProgress:paced(done=>setLine('exportStatus','backupWorking',{count:done.toLocaleString(locale())}))});
  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=`pito-archive-${new Date().toISOString().slice(0,10)}.pffbak`;link.click();setTimeout(()=>URL.revokeObjectURL(url),120000);
  clearFields('exportPassword','exportConfirm');setLine('exportStatus',skipped?'backupDoneSkipped':missingFiles?'backupDoneMissing':'backupDone',{count:count.toLocaleString(locale()),skipped:skipped.toLocaleString(locale()),files:missingFiles.toLocaleString(locale())},skipped||missingFiles?'error':'saved');
 });
 protect('importBackup','importStatus',async()=>{
  const file=$('importFile').files[0];if(!file)throw Error('errFileRequired');
  setLine('importStatus','importVerifying');
- const result=await restoreBackup(pageArchive,file,$('importPassword').value,config,{onProgress:(done,total)=>setLine('importStatus','importWorking',{done:done.toLocaleString(locale()),total:total.toLocaleString(locale())})});
+ const result=await restoreBackup(pageArchive,file,$('importPassword').value,config,{onProgress:paced((done,total)=>setLine('importStatus','importWorking',{done:done.toLocaleString(locale()),total:total.toLocaleString(locale())}))});
  const {stats}=await rpc({type:'archiveImported'});displayStats(stats);clearFields('importPassword','importFile');
  let labelChats=null;
  if(result.labels){try{labelChats=(await rpc({type:'labelImport',labels:result.labels})).chats;await loadLabels();}catch{}}

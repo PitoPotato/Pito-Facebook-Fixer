@@ -75,6 +75,7 @@
 "mediaPurged":"メディアファイルはアーカイブから削除されました。",
 "mediaUnavailable":"保存したファイルを読み取れません。アーカイブから削除された可能性があります。",
 "imageAlt":"取り消された写真 — このデバイスに保存",
+"imageAltSaved":"このデバイスに保存した写真",
 "voiceAria":"取り消された音声メッセージ — このデバイスに保存",
 "previousImage":"前の写真",
 "nextImage":"次の写真",

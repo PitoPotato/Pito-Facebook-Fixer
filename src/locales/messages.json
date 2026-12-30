@@ -75,6 +75,7 @@
   "mediaPurged":{"en":"Media files have been cleaned from the archive.","vi":"Tệp phương tiện đã được dọn khỏi kho."},
   "mediaUnavailable":{"en":"Unable to read the saved file. It may have been cleaned from the archive.","vi":"Không đọc được tệp đã lưu; có thể kho đã được dọn."},
   "imageAlt":{"en":"Recalled photo — saved on this device","vi":"Ảnh đã thu hồi — bản lưu trên máy"},
+  "imageAltSaved":{"en": "Photo saved on this device", "vi": "Ảnh đã lưu trên máy"},
   "voiceAria":{"en":"Recalled voice note — saved on this device","vi":"Tin nhắn thoại đã thu hồi — bản lưu trên máy"},
   "previousImage":{"en":"Previous photo","vi":"Ảnh trước"},
   "nextImage":{"en":"Next photo","vi":"Ảnh sau"},

@@ -120,8 +120,9 @@ try{
     await new Promise(r=>setTimeout(r,220));
   }
   await until(async()=>(await rpc({type:'status'})).stats.removed===selected+1+remoteSelected,'Staggered remote removals were lost');
-  const pendingStatus=await ui.evaluate(id=>chrome.tabs.sendMessage(id,{type:'tabStatus'}),tab);
-  assert.equal(pendingStatus.visible.waitingForDom,remoteSelected);
+  // The archive commits before its answer reaches the page.
+  let pendingStatus;
+  await until(async()=>(pendingStatus=await ui.evaluate(id=>chrome.tabs.sendMessage(id,{type:'tabStatus'}),tab)).visible.waitingForDom===remoteSelected,'Committed removals never reached their rows');
   assert.ok(pendingStatus.visible.unmatched>=2);
   for(let wave=0;wave<4;wave++){
     await page.evaluate(wave=>{

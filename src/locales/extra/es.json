@@ -75,6 +75,7 @@
 "mediaPurged":"Los archivos multimedia se han limpiado del archivo.",
 "mediaUnavailable":"No se puede leer el archivo guardado. Puede que se haya limpiado del archivo.",
 "imageAlt":"Foto anulada — guardada en este dispositivo",
+"imageAltSaved":"Foto guardada en este dispositivo",
 "voiceAria":"Nota de voz anulada — guardada en este dispositivo",
 "previousImage":"Foto anterior",
 "nextImage":"Foto siguiente",

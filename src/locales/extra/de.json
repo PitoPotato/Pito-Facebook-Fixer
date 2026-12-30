@@ -75,6 +75,7 @@
 "mediaPurged":"Mediendateien wurden aus dem Archiv entfernt.",
 "mediaUnavailable":"Die gespeicherte Datei kann nicht gelesen werden. Sie wurde vielleicht aus dem Archiv entfernt.",
 "imageAlt":"Zurückgezogenes Foto – auf diesem Gerät gespeichert",
+"imageAltSaved":"Auf diesem Gerät gespeichertes Foto",
 "voiceAria":"Zurückgezogene Sprachnachricht – auf diesem Gerät gespeichert",
 "previousImage":"Vorheriges Foto",
 "nextImage":"Nächstes Foto",

@@ -404,7 +404,7 @@ chrome.runtime.onStartup.addListener(startUp);
 // Optional: ask Chrome's Memory Saver not to unload Facebook tabs, because a
 // discarded tab captures nothing. Applied when a tab asks for its settings and
 // whenever the setting changes; turning it off hands the tabs back to Chrome.
-const FACEBOOK_TABS = ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*"];
+const FACEBOOK_TABS = ["https://www.facebook.com/*", "https://web.facebook.com/*", "https://www.messenger.com/*", "https://messenger.com/*"];
 function keepTab(id, keep) { try { chrome.tabs?.update?.(id, { autoDiscardable: !keep })?.catch(() => {}); } catch {} }
 async function keepTabs(keep) { for (const tab of await chrome.tabs.query({ url: FACEBOOK_TABS })) if (tab.autoDiscardable === keep) keepTab(tab.id, keep); }
 chrome.storage.onChanged?.addListener((changes,area)=>{

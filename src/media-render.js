@@ -291,7 +291,7 @@ function albumNode(view,images){
     const paintTile=()=>{
       const state=slot.state,position=tr('galleryPosition',view.language,{index:index+1,count});
       tile.dataset.state=state;tile.setAttribute('aria-busy',String(state==='loading'));
-      img.alt=count>1?`${tr('imageAlt',view.language)} · ${position}`:tr('imageAlt',view.language);
+      img.alt=count>1?`${tr(view.alt,view.language)} · ${position}`:tr(view.alt,view.language);
       label.textContent=tr('imageRetry',view.language);
       tile.title=state==='error'?`${tr('imageFailed',view.language)} ${tr('imageRetry',view.language)}`:count>1?tr('viewImageAt',view.language,{index:index+1,count}):tr('viewImage',view.language);
       tile.setAttribute('aria-label',tile.title);
@@ -315,11 +315,11 @@ function albumNode(view,images){
   });
   return box;
 }
-export function archivedMedia(container,key,assets,rpc,valid=()=>container.isConnected,language='en'){
+export function archivedMedia(container,key,assets,rpc,valid=()=>container.isConnected,language='en',{recalled=true}={}){
   const host=el('span');host.setAttribute('data-pff-media-view','');host.style.cssText='display:block;max-width:100%';
   const root=host.attachShadow({mode:'open'});adoptStyle(root,BUBBLE_CSS);shield(root);
   const events=new AbortController();
-  const view={key,rpc,language,host,signal:events.signal,slots:[],painters:[],valid:()=>!disposed&&host.isConnected&&valid()};let disposed=false;
+  const view={key,rpc,language,host,alt:recalled?'imageAlt':'imageAltSaved',signal:events.signal,slots:[],painters:[],valid:()=>!disposed&&host.isConnected&&valid()};let disposed=false;
   view.paint=()=>{for(const paint of view.painters)paint();};
   const usable=assets.filter(validAsset),images=usable.filter(asset=>asset.kind==='image');
   if(images.length)root.append(albumNode(view,images));
@@ -403,7 +403,7 @@ function openViewer(view,images,index,opener){
   function paintPosition(){
     counter.textContent=many?`${state.index+1} / ${images.length}`:'';
     counter.setAttribute('aria-label',tr('galleryPosition',view.language,{index:state.index+1,count:images.length}));
-    photo.alt=many?`${tr('imageAlt',view.language)} · ${tr('galleryPosition',view.language,{index:state.index+1,count:images.length})}`:tr('imageAlt',view.language);
+    photo.alt=many?`${tr(view.alt,view.language)} · ${tr('galleryPosition',view.language,{index:state.index+1,count:images.length})}`:tr(view.alt,view.language);
   }
   // Zoom keeps the point under the pointer where it is; panning stops at the edges.
   function bounds(){

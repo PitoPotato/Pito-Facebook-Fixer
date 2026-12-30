@@ -75,6 +75,7 @@
 "mediaPurged":"Os arquivos de mídia foram limpos do arquivo.",
 "mediaUnavailable":"Não foi possível ler o arquivo salvo. Ele pode ter sido limpo do arquivo.",
 "imageAlt":"Foto cancelada — salva neste dispositivo",
+"imageAltSaved":"Foto salva neste dispositivo",
 "voiceAria":"Mensagem de voz cancelada — salva neste dispositivo",
 "previousImage":"Foto anterior",
 "nextImage":"Próxima foto",

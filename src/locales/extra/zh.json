@@ -75,6 +75,7 @@
 "mediaPurged":"媒体文件已从存档中清理。",
 "mediaUnavailable":"无法读取已保存的文件。它可能已从存档中清理。",
 "imageAlt":"已撤回的照片 — 保存在此设备上",
+"imageAltSaved":"已保存在此设备上的照片",
 "voiceAria":"已撤回的语音消息 — 保存在此设备上",
 "previousImage":"上一张照片",
 "nextImage":"下一张照片",

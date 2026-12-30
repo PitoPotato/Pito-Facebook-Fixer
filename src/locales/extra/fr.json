@@ -75,6 +75,7 @@
 "mediaPurged":"Les fichiers multimédias ont été retirés de l’archive.",
 "mediaUnavailable":"Impossible de lire le fichier enregistré. Il a peut-être été retiré de l’archive.",
 "imageAlt":"Photo retirée — enregistrée sur cet appareil",
+"imageAltSaved":"Photo enregistrée sur cet appareil",
 "voiceAria":"Message vocal retiré — enregistré sur cet appareil",
 "previousImage":"Photo précédente",
 "nextImage":"Photo suivante",

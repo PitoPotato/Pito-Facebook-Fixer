@@ -75,6 +75,7 @@
 "mediaPurged":"File media telah dibersihkan dari arsip.",
 "mediaUnavailable":"Tidak dapat membaca file tersimpan. Mungkin sudah dibersihkan dari arsip.",
 "imageAlt":"Foto yang ditarik — tersimpan di perangkat ini",
+"imageAltSaved":"Foto yang disimpan di perangkat ini",
 "voiceAria":"Pesan suara yang ditarik — tersimpan di perangkat ini",
 "previousImage":"Foto sebelumnya",
 "nextImage":"Foto berikutnya",
