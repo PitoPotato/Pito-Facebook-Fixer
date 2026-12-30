@@ -4,7 +4,7 @@ All notable changes to PitoFacebookFixer. Test evidence for each release is in [
 
 To update: replace the files in the folder the extension is loaded from (`dist` after `npm run build`), press **Reload** on the extension card in `chrome://extensions` or `edge://extensions`, check the version number, then reload every Facebook and Messenger tab. Old scripts keep running in tabs that were not reloaded. Do not remove the extension if you want to keep the archive and settings.
 
-## Unreleased: reliability and polish for a public release
+## 0.9.0: no more missed messages, a new look
 
 **Messages that used to be missed**
 - Messages Messenger has loaded but not drawn yet, such as older ones above the visible part of a chat, are now saved. The extension looks through Messenger's loaded messages every few seconds, less often in a background tab.

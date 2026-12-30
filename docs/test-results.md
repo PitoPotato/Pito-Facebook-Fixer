@@ -2,13 +2,14 @@
 
 Evidence for each release, newest first. "Synthetic" means fixtures in a separate Chromium profile with HTTP blocked; "real Facebook" means a dedicated test account in a separate profile, following [testing.md](testing.md). Test file names below use the current layout (`tests/unit/`, `tests/browser/`, `tests/perf/`); reports and screenshots are under `test-results/`, which is not in git.
 
-## Unreleased: reliability and polish for a public release
+## 0.9.0: no more missed messages, a new look
 
 30 December 2026. Synthetic and **real Facebook** (two test accounts, marked test messages only).
 
 - `npm test`: **147/147 passed**. All 21 browser suites passed, including `capture-matrix.mjs` (**218 checks**: 25 kinds of text over 4 delivery paths, saved and restored, plus 18 edge cases) and `open-tab.mjs`.
 - Real Facebook, comparing Messenger's loaded messages with the archive: before, 5 of 20 texts in the test chat were not saved because Messenger had loaded but not drawn them; now none are missing after opening and scrolling both test chats.
 - Real Facebook after the redesign: two messages from the second account were saved with the popup still unread, and the one its sender recalled was restored in place.
+- Update from 0.8.1 in the same folder with **Reload**, synthetic: saved and recalled messages, label, folder, language, theme and retention were kept, the old default limits were raised, and new messages were saved.
 - Cost, synthetic (`tests/perf/labels.mjs`, page changing without pause for 3 s): main thread 777 ms on the feed and 800 ms on the chat list, against 772 ms and 834 ms for 0.8.1, and 596 ms and 677 ms without the extension. That is about the same as 0.8.1, not faster.
 - Real Facebook, chat with oneself: messages with text and with a link were saved, unsent, restored in place and restored again after a reload; nothing dropped, 0 page errors.
 - Real Facebook, message from a second account while the feed was open: the popup opened by itself, stayed unread and did not take the caret; the unread bar was placed inside the popup; a message the sender recalled was restored.
