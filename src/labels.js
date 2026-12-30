@@ -33,7 +33,7 @@ import { LANGUAGE_CODES } from './shared.js';
   let identity = 0, readSequence = 0, watchdog = null, routes = {}, unsavedRoutes = {}, roots = new Set();
   let enabled = false, language = 'en', categories = [], folders = [], threads = {}, folderOf = {}, names = {}, account = null, filter = 'all';
   let nameTimer = null, unsavedNames = {};
-  let observer = null, scanTimer = null, menu = null, menuFor = null, style = null, lastError = '';
+  let observer = null, detail = null, watched = new Set(), scanTimer = null, menu = null, menuFor = null, style = null, lastError = '';
   const t = (key, params) => tr(key, language, params);
   const errorText = code => /^err[A-Z]/.test(code) && tr(code, language) !== code ? tr(code, language) : code;
   const nameOf = category => category.name || (BUILTIN_NAMES[category.id] ? t(BUILTIN_NAMES[category.id]) : category.id);
@@ -438,7 +438,13 @@ import { LANGUAGE_CODES } from './shared.js';
     if (menu && menuFor && !menuFor.isConnected) closeMenu();
     // Our own insertions are not news. Anything that removes them later, such
     // as React re-rendering the list, is, and schedules the next pass.
-    observer?.takeRecords();
+    observer?.takeRecords(); watchRoots();
+  }
+  function watchRoots() {
+    detail?.takeRecords();
+    if (!detail || roots.size === watched.size && [...roots].every(root => watched.has(root))) return;
+    detail.disconnect(); watched = new Set(roots);
+    for (const root of roots) if (root) detail.observe(root, { subtree: true, attributes: true, characterData: true, attributeFilter: ['aria-selected', 'aria-label', 'href', 'class', 'style'] });
   }
   // Facebook rewrites the list often. A short debounce keeps the work to one
   // pass per burst of changes.
@@ -761,21 +767,15 @@ import { LANGUAGE_CODES } from './shared.js';
   // ---- lifecycle ----------------------------------------------------------
   function start() {
     if (!observer) {
+      // Across the page only added and removed nodes matter: a chat list may
+      // appear anywhere. Text, class and style changes are followed inside the
+      // known lists alone, so the busy rest of Facebook costs next to nothing.
       observer = new MutationObserver(records => {
         // A pass is already on its way and will see these changes too.
         if (scanTimer) return;
-        const checked = new Set();
         for (const record of records) {
-          const node = record.target instanceof Element ? record.target : record.target.parentElement;
-          // One commit reports the same element many times; without new or
-          // removed nodes a second look at it gives the same answer.
-          if (!record.addedNodes.length && !record.removedNodes.length) {
-            if (checked.has(node)) continue;
-            checked.add(node);
-          }
-          // Our own nodes, feed posts and open conversations never hold a
-          // chat list; the busy rest of Facebook does not start a pass.
-          if (!node || node.closest(QUIET)) continue;
+          const node = record.target;
+          if (!(node instanceof Element) || node.closest(QUIET)) continue;
           if ([...roots].some(root => root.contains(node)) ||
               [...record.addedNodes, ...record.removedNodes].some(child => child instanceof Element &&
                 (child.matches('[role=tablist],[role=grid]') || child.querySelector('[role=tablist],[role=grid]')))) {
@@ -783,7 +783,17 @@ import { LANGUAGE_CODES } from './shared.js';
           }
         }
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true, attributeFilter: ['aria-selected', 'aria-label', 'href', 'class', 'style'] });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      detail = new MutationObserver(records => {
+        if (scanTimer) return;
+        const checked = new Set();
+        for (const record of records) {
+          const node = record.target instanceof Element ? record.target : record.target.parentElement;
+          if (!node || checked.has(node)) continue;
+          checked.add(node);
+          if (!node.closest(QUIET)) { schedule(); return; }
+        }
+      });
     }
     for (const type of ['pointerdown', 'mousedown', 'click']) addEventListener(type, onPointer, true);
     for (const type of KEYS) addEventListener(type, onKey, true);
@@ -806,7 +816,7 @@ import { LANGUAGE_CODES } from './shared.js';
     clearTimeout(scanTimer); scanTimer = null;
     clearTimeout(nameTimer); nameTimer = null;
     identity++; account = null; unsavedNames = {}; unsavedRoutes = {}; roots = new Set();
-    observer?.disconnect(); observer = null;
+    observer?.disconnect(); observer = null; detail?.disconnect(); detail = null; watched = new Set();
     for (const type of ['pointerdown', 'mousedown', 'click']) removeEventListener(type, onPointer, true);
     for (const type of KEYS) removeEventListener(type, onKey, true);
     removeEventListener('scroll', onScroll, true);

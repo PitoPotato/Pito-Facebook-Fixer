@@ -195,7 +195,8 @@ const bodyText=row=>row.locked?t('archiveLockedRow'):row.damaged?t('archiveDamag
 function senderLine(row){
  const date=row.sentAt?new Date(row.sentAt).toLocaleString(locale()):null;
  // Messenger heads your own messages with "You sent" in the page's language, not with a name.
- const sender=row.senderId&&row.senderId===row.account?'':row.senderName;
+ // A message saved straight from Messenger's data has no name; another one from the same person does.
+ const sender=row.senderId&&row.senderId===row.account?'':row.senderName||archiveRows.find(other=>row.senderId&&other.senderId===row.senderId&&other.senderName)?.senderName;
  return sender&&date?t('sentLine',{sender,date}):date?t('sentOnly',{date}):sender||'';
 }
 const metadataText=row=>t('archiveMetadata',{account:row.account,thread:row.thread,truncated:row.truncated?t('truncatedSuffix'):''});
@@ -450,11 +451,14 @@ function iconChoices(){
 function renderList(kind){
  const spec=LISTS[kind],list=$(spec.list);if(!list||!labelData||labelDraft&&list.contains(labelDraft))return;
  const active=document.activeElement,focusId=active?.closest?.('.label-row')?.dataset.id,focusField=active?.dataset?.field||active?.dataset?.action;
- const counts=labelCounts(kind),items=labelData[kind]||[];list.replaceChildren();
+ const counts=labelCounts(kind),items=labelData[kind]||[];
+ // Names typed but not saved yet survive any redraw.
+ const typed=new Map([...list.querySelectorAll('[data-field=name]')].filter(input=>input.value!==input.defaultValue).map(input=>[input.closest('.label-row').dataset.id,input.value]));
+ list.replaceChildren();
  if(!items.length){const empty=document.createElement('p');empty.className='label-empty';empty.textContent=t(spec.none);list.append(empty);}
  items.forEach((item,index)=>{
   const row=document.createElement('div');row.className='label-row';row.dataset.id=item.id;
-  const name=document.createElement('input');name.type='text';name.maxLength=MAX_NAME;name.value=item.name;name.dataset.field='name';
+  const name=document.createElement('input');name.type='text';name.maxLength=MAX_NAME;name.defaultValue=item.name;if(typed.has(item.id))name.value=typed.get(item.id);name.dataset.field='name';
   const box=document.createElement('div');box.className='input-unit';box.append(name);
   // The count opens the list of chats filed here, each with a link and a way out.
   const count=document.createElement('button');count.type='button';count.className='label-count';count.dataset.action='chats';
@@ -509,7 +513,7 @@ async function loadLabels(){
  }catch(error){$('labelStatus').textContent=t('operationError',{error:localizeError(error.message,language)});}
 }
 $('labelAccount')?.addEventListener('change',event=>{
- labelAccount=event.target.value;labelData=null;labelDraft=null;openChats.clear();loadLabels();
+ labelAccount=event.target.value;labelData=null;labelDraft=null;for(const spec of Object.values(LISTS))$(spec.list)?.replaceChildren();openChats.clear();loadLabels();
 });
 async function saveList(kind,change){
  const spec=LISTS[kind];$(spec.status).textContent=t('saving');
@@ -525,6 +529,7 @@ for(const kind of Object.keys(LISTS)){
   const field=event.target,row=field.closest?.('.label-row');if(!row||!labelData)return;
   const key=field.dataset.field,value=key==='color'?field.value:field.value.trim();
   if(labelDraft===field)labelDraft=null;
+  if(key==='name')field.defaultValue=field.value;
   saveList(kind,{op:'field',id:row.dataset.id,field:key,value});
  });
  list.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.dataset?.field){event.preventDefault();event.target.blur();event.target.focus();}});

@@ -6,6 +6,15 @@ To update: replace the files in the folder the extension is loaded from (`dist` 
 
 ## Unreleased: reliability and polish for a public release
 
+**Messages that used to be missed**
+- Messages Messenger has loaded but not drawn yet, such as older ones above the visible part of a chat, are now saved. The extension looks through Messenger's loaded messages every few seconds, less often in a background tab.
+- A tab no longer gives up saving when the browser is slow to start; it keeps trying.
+- Facebook tabs that are already open connect by themselves after the extension is installed or updated. This uses the new `scripting` permission on the Facebook and Messenger sites only.
+- Default limits are now 512 MiB and 50,000 messages (were 32 MiB and 20,000). Limits you changed yourself stay as they are.
+
+**New look**
+- The popup and settings page are redesigned: large titles, pill navigation, a yellow bubble with the number of recalled messages, a colour for each feature that is on, and saved messages shown as chat bubbles. Text is larger throughout.
+
 **Saving and recalls**
 - A recalled message is restored only when the extension can prove which message it was. Reused rows, late replies and account switches no longer put text in the wrong bubble.
 - Bursts of thousands of messages are queued instead of partly lost, and a slow background worker is retried.
@@ -29,7 +38,7 @@ To update: replace the files in the folder the extension is loaded from (`dist` 
 - New [PRIVACY.md](PRIVACY.md). The extension is not available in Incognito, so private chats are not saved.
 - Packages are built from a clean folder and are the same for the same source.
 
-Tests: `capture-regressions.mjs` and `ui-regressions.mjs` are new; `npm run verify` includes them.
+Tests: `capture-matrix.mjs` (every way a message arrives, 25 kinds of text, recalls and edge cases), `open-tab.mjs`, `capture-regressions.mjs` and `ui-regressions.mjs` are new; `npm run verify` includes them.
 
 ## 0.8.1: twelve interface languages
 

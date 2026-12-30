@@ -28,7 +28,7 @@ The logo takes the PitoNote image supplied by the user as its reference: a cream
 
 ## Chosen direction
 
-A compact, neutral tool interface: light grey background, indigo accent, a system font that supports Vietnamese, consistent line icons. No promotional hero or decorative images. The dark theme uses the same tokens and structure.
+Neutral light or near-black surfaces with the logo's yellow and graphite as the only accents, large serif titles, pill-shaped navigation, one yellow speech bubble for what was kept, and a colour for each switched-on feature. The direction follows [Fragma UI](https://github.com/minh-kendo25/Fragma-UI) (MIT) as a visual reference; no code was copied. The dark theme uses the same tokens and structure.
 
 - Overview: status, frequently used switches, archive size and key numbers.
 - Storage: budget, message age, recall protection and media options; cleanup lives in its own area and opens a confirmation dialog.

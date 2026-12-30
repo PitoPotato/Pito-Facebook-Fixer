@@ -7,7 +7,8 @@ The mark extends the visual language of the user-provided PitoNote reference: an
 - Cream: `#F4F1E8`
 - Warm yellow: `#F2D477`
 - Graphite: `#313630`
-- Existing indigo remains the functional UI accent. The logo colors stay identical in light and dark themes.
+- Graphite carries actions in the light theme and warm yellow in the dark theme; the yellow speech bubble looks the same in both. The logo colors stay identical in light and dark themes.
+- Page titles and large numbers use Fraunces (SIL Open Font License, bundled in `extension/fonts/`). Thai, Chinese, Japanese and Korean use the system sans, because Fraunces has no such letters.
 
 The P is drawn as vector geometry, not an installed font. No gradients, shadows or text effects. Keep the square proportions and at least 8 px clear space around a 32 px UI mark where the layout allows. Use the supplied icon at 16 px only for browser toolbar/favicon contexts; prefer 32 px or larger in the application.
 

@@ -43,7 +43,7 @@ Message saving and chat labels are on by default. Story blocking is disabled. Th
 Messages are stored in the extension's own **IndexedDB**, never in Facebook's storage. `chrome.storage.local` holds only settings and labels.
 
 - One record per `[account, thread, messageId]`, so nothing is duplicated or mixed between accounts and chats. Text over 1 KiB is gzip-compressed when that makes it smaller.
-- Default limits: **32 MiB** budget, **20,000 messages**, **30 days** (counted from capture, or from the moment of recall for recalled messages), 16,000 UTF-16 units per message. You can set 2–8192 MiB and 0–3650 days (0 = no age limit), and separate ages for photos and voice notes.
+- Default limits: **512 MiB** budget, **50,000 messages**, **30 days** (counted from capture, or from the moment of recall for recalled messages), 16,000 UTF-16 units per message. You can set 2–8192 MiB and 0–3650 days (0 = no age limit), and separate ages for photos and voice notes.
 - When the archive is full, ordinary messages are removed first. When **Allow cleanup of recalled messages** is on, recalled messages can expire or be removed after ordinary messages to satisfy archive limits. Turn it off to protect recalled messages. If protected messages fill the storage or message limit, new captures pause.
 - If the browser runs out of disk space, the extension first drops photos and files of the oldest ordinary messages (keeping their text), then a few old ordinary messages, then saves the batch as text only, then as recall markers only. Each attempt is one transaction. Below 64 MiB free, new media downloads pause. Settings and the popup show exactly what was dropped.
 - The `unlimitedStorage` permission lets Chrome exempt the archive from the per-extension quota and from automatic eviction. Use **Protect from browser cleanup** (`navigator.storage.persist()`) for extra safety.
@@ -54,7 +54,7 @@ Messages are stored in the extension's own **IndexedDB**, never in Facebook's st
 ## Data and permissions
 
 - Runs only on `www.facebook.com`, `web.facebook.com`, `www.messenger.com` and `messenger.com` over HTTPS.
-- Permissions: `storage`, `unlimitedStorage`, `alarms`, the Facebook/Messenger hosts and the media CDNs `*.fbcdn.net` and `*.fbsbx.com`. No cookies, debugger, webRequest, microphone or all-sites access.
+- Permissions: `storage`, `unlimitedStorage`, `alarms`, `scripting` (only to connect Facebook tabs that were already open when the extension was installed or updated), the Facebook/Messenger hosts and the media CDNs `*.fbcdn.net` and `*.fbsbx.com`. No cookies, debugger, webRequest, microphone or all-sites access.
 - The account ID is read from the `c_user` cookie value exposed to the page or from Facebook's viewer module, only to keep accounts apart. No tokens or full cookies are stored, and no history is downloaded through private APIs.
 - Without the password lock, anyone who can use your browser profile can read the archive. With it, IDs, times, file types and sizes stay readable.
 - Saved text is written into existing text nodes; HTML from messages is never parsed or executed.
